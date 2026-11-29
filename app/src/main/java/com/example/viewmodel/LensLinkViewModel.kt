@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -17,6 +18,7 @@ import com.example.data.UiState
 import com.example.data.UserPreferences
 import com.example.streaming.EncodedFrame
 import com.example.streaming.FrameEncoder
+import com.example.streaming.HostAutoStandbyStore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -65,6 +69,54 @@ class LensLinkViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = UiState.Loading,
+        )
+
+    /**
+     * Multi-Mobile Live Stream Wall: observes latest decoded frames for up to 6 concurrent LIVE
+     * sessions simultaneously so the dashboard can render many live mobile streams side by side.
+     */
+    val liveFramesBySession: StateFlow<Map<String, DecodedLiveFrame>> = sessionsState
+        .map { state ->
+            when (state) {
+                is UiState.Success -> state.data
+                    .filter { it.statusEnum == SessionStatus.LIVE }
+                    .take(MAX_MULTI_STREAMS)
+                    .map { it.id }
+                else -> emptyList()
+            }
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { liveIds ->
+            if (liveIds.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                val flows = liveIds.map { sid ->
+                    repository.observeLatestFrame(sid, currentUserId)
+                        .map { frame ->
+                            val decoded = frame?.let {
+                                DecodedLiveFrame(
+                                    frame = it,
+                                    bitmap = FrameEncoder.decodeBase64ToBitmap(it.imageBase64),
+                                )
+                            }
+                            sid to decoded
+                        }
+                        .flowOn(Dispatchers.Default)
+                        .catch { emit(sid to null) }
+                }
+                combine(flows) { entries ->
+                    buildMap {
+                        for ((sid, decoded) in entries) {
+                            if (decoded != null) put(sid, decoded)
+                        }
+                    }
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = emptyMap(),
         )
 
     val preferences: StateFlow<UserPreferences> = repository.observeUserPreferences(currentUserId)
@@ -205,16 +257,74 @@ class LensLinkViewModel(
         _inviteLookupState.value = InviteLookupState.Idle
     }
 
+    /**
+     * When the Host closes or backgrounds the app:
+     * - Do NOT cut/end the link signal or wipe any mobile's cache.
+     * - Put all currently LIVE host sessions (except one being broadcast locally on this phone)
+     *   into PAUSED (Standby) so video & mic stop draining battery/bandwidth while signal stays alive.
+     */
+    fun onHostAppBackgrounded(context: Context) {
+        val currentSessions = (sessionsState.value as? UiState.Success)?.data ?: return
+        val localBroadcastId = _activeBroadcastSessionId.value
+        val toStandby = currentSessions.filter { session ->
+            session.hostUid == currentUserId &&
+                session.statusEnum == SessionStatus.LIVE &&
+                session.senderUid.isNotBlank() &&
+                session.id != localBroadcastId
+        }
+        if (toStandby.isEmpty()) return
+
+        val existingAuto = HostAutoStandbyStore.getAutoStandbyIds(context)
+        HostAutoStandbyStore.setAutoStandbyIds(
+            context,
+            existingAuto + toStandby.map { it.id },
+        )
+        viewModelScope.launch {
+            toStandby.forEach { session ->
+                repository.updateHostControls(
+                    sessionId = session.id,
+                    status = SessionStatus.PAUSED,
+                )
+            }
+        }
+    }
+
+    /**
+     * When the Host opens or returns to the app:
+     * - Automatically resume every session that was put into Standby by app close/background.
+     * - Never auto-wake sessions that the host manually turned off into cached Standby.
+     */
+    fun onHostAppForegrounded(context: Context) {
+        val autoIds = HostAutoStandbyStore.getAutoStandbyIds(context)
+        if (autoIds.isEmpty()) return
+        val manualIds = HostAutoStandbyStore.getManualStandbyIds(context)
+        val toWake = autoIds - manualIds
+        HostAutoStandbyStore.clearAutoStandbyIds(context)
+        if (toWake.isEmpty()) return
+
+        viewModelScope.launch {
+            toWake.forEach { sessionId ->
+                repository.updateHostControls(
+                    sessionId = sessionId,
+                    status = SessionStatus.LIVE,
+                )
+            }
+        }
+    }
+
     fun createShareableLink(
         title: String,
         mode: SessionMode,
         allowCamera: Boolean,
         allowScreen: Boolean,
+        allowMic: Boolean,
+        coverPhotoBase64: String,
+        qualityMode: QualityMode?,
         onCreated: (StreamSession) -> Unit,
     ) {
         if (_isCreatingLink.value) return
-        if (!allowCamera && !allowScreen) {
-            _snackbarMessage.value = "Select Camera, Screen, or both."
+        if (!allowCamera && !allowScreen && !allowMic) {
+            _snackbarMessage.value = "Select Camera, Screen, or Microphone."
             return
         }
         viewModelScope.launch {
@@ -226,7 +336,9 @@ class LensLinkViewModel(
                 mode = mode,
                 allowCamera = allowCamera,
                 allowScreen = allowScreen,
-                qualityMode = prefs.qualityEnum,
+                allowMic = allowMic,
+                coverPhotoBase64 = coverPhotoBase64,
+                qualityMode = qualityMode ?: prefs.qualityEnum,
             )
             _isCreatingLink.value = false
             result.onSuccess { session ->
@@ -259,7 +371,7 @@ class LensLinkViewModel(
                     }
                     session.statusEnum == SessionStatus.ENDED -> {
                         _inviteLookupState.value = InviteLookupState.Error(
-                            "This link has already been turned off."
+                            "This link has been permanently unlinked."
                         )
                     }
                     session.senderUid.isNotBlank() && session.senderUid != currentUserId -> {
@@ -284,6 +396,7 @@ class LensLinkViewModel(
         deviceName: String,
         cameraGranted: Boolean,
         screenGranted: Boolean,
+        micGranted: Boolean,
         initialSource: StreamSource,
         onJoined: () -> Unit,
     ) {
@@ -293,7 +406,9 @@ class LensLinkViewModel(
                 senderDeviceName = deviceName,
                 cameraGranted = cameraGranted,
                 screenGranted = screenGranted,
+                micGranted = micGranted,
                 initialSource = initialSource,
+                preserveStandbyIfPaused = false,
             )
             result.onSuccess {
                 frameSeqCounter.set(session.frameCount)
@@ -310,6 +425,7 @@ class LensLinkViewModel(
     fun resumePersistedBroadcast(
         sessionId: String,
         deviceName: String,
+        micGranted: Boolean,
         onResumed: (StreamSession) -> Unit,
         onInvalidOrEnded: () -> Unit,
     ) {
@@ -318,7 +434,6 @@ class LensLinkViewModel(
             val fetchRes = repository.fetchSessionByCode(sessionId)
             val session = fetchRes.getOrNull()
             if (fetchRes.isFailure) {
-                // Keep session ID attached so Firestore listener & service reconnect once online
                 _activeBroadcastSessionId.value = sessionId
                 return@launch
             }
@@ -337,7 +452,9 @@ class LensLinkViewModel(
                 senderDeviceName = deviceName,
                 cameraGranted = true,
                 screenGranted = session.screenGranted,
+                micGranted = micGranted && session.allowMic,
                 initialSource = StreamSource.CAMERA,
+                preserveStandbyIfPaused = true,
             )
             joinRes.onSuccess {
                 frameSeqCounter.set(session.frameCount)
@@ -369,6 +486,7 @@ class LensLinkViewModel(
         sourceType: StreamSource,
         cameraFacing: CameraFacing,
         encodedFrame: EncodedFrame,
+        audioBase64: String = "",
     ) {
         if (session.statusEnum != SessionStatus.LIVE) return
         if (!frameUploadInFlight.compareAndSet(false, true)) return
@@ -384,11 +502,11 @@ class LensLinkViewModel(
                     imageBase64 = encodedFrame.base64Jpeg,
                     width = encodedFrame.width,
                     height = encodedFrame.height,
+                    audioBase64 = audioBase64,
                 )
                 if (res.isSuccess) {
                     _sentFrameCount.value = seq
                     _lastFrameKb.value = (encodedFrame.byteSize / 1024).coerceAtLeast(1)
-                    // Periodically sync frameCount onto parent session doc every 5 frames
                     if (seq == 1L || seq % 5L == 0L) {
                         repository.updateSenderState(
                             sessionId = session.id,
@@ -407,6 +525,7 @@ class LensLinkViewModel(
         activeSource: StreamSource,
         cameraGranted: Boolean? = null,
         screenGranted: Boolean? = null,
+        micGranted: Boolean? = null,
         status: SessionStatus? = null,
     ) {
         viewModelScope.launch {
@@ -416,6 +535,7 @@ class LensLinkViewModel(
                 activeSource = activeSource,
                 cameraGranted = cameraGranted,
                 screenGranted = screenGranted,
+                micGranted = micGranted,
             )
         }
     }
@@ -466,38 +586,59 @@ class LensLinkViewModel(
         }
     }
 
-    fun togglePauseSession(session: StreamSession) {
-        val nextStatus = if (session.statusEnum == SessionStatus.PAUSED) {
-            SessionStatus.LIVE
-        } else {
-            SessionStatus.PAUSED
-        }
+    /**
+     * Remote Power Off / Wake On anytime while keeping the target mobile/browser cache alive!
+     * - LIVE -> PAUSED (Standby Off, mobile keeps cache & signal alive)
+     * - PAUSED -> LIVE (Wakes mobile/browser stream instantly from cache)
+     */
+    fun toggleRemoteStandby(context: Context, session: StreamSession) {
+        if (session.statusEnum == SessionStatus.ENDED) return
+        val turnOffToStandby = session.statusEnum == SessionStatus.LIVE
+        val nextStatus = if (turnOffToStandby) SessionStatus.PAUSED else SessionStatus.LIVE
+        HostAutoStandbyStore.markManualStandby(context, session.id, turnOffToStandby)
+
         viewModelScope.launch {
             val res = if (session.hostUid == currentUserId) {
-                repository.updateHostControls(sessionId = session.id, status = nextStatus)
+                repository.updateHostControls(
+                    sessionId = session.id,
+                    status = nextStatus,
+                    torchEnabled = if (turnOffToStandby) false else session.torchEnabled,
+                )
             } else {
                 repository.updateSenderState(sessionId = session.id, status = nextStatus)
             }
-            res.onFailure { _snackbarMessage.value = "Failed to update stream state" }
-        }
-    }
-
-    fun endSession(sessionId: String) {
-        viewModelScope.launch {
-            val res = repository.endSession(sessionId)
             res.onSuccess {
-                _snackbarMessage.value = "Stream turned off"
-            }.onFailure { err ->
-                _snackbarMessage.value = err.localizedMessage ?: "Failed to turn off stream"
+                _snackbarMessage.value = if (turnOffToStandby) {
+                    "Stream off · link cached"
+                } else {
+                    "Waking stream..."
+                }
+            }.onFailure {
+                _snackbarMessage.value = "Failed to toggle stream"
             }
         }
     }
 
-    fun deleteSession(sessionId: String) {
+    fun endSession(context: Context, sessionId: String) {
+        HostAutoStandbyStore.removeSession(context, sessionId)
+        viewModelScope.launch {
+            val res = repository.endSession(sessionId)
+            res.onSuccess {
+                _snackbarMessage.value = "Link unlinked permanently"
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Failed to unlink"
+            }
+        }
+    }
+
+    fun deleteSession(context: Context, sessionId: String) {
+        HostAutoStandbyStore.removeSession(context, sessionId)
         viewModelScope.launch {
             if (_activeViewerSessionId.value == sessionId) {
                 _activeViewerSessionId.value = null
             }
+            // Best-effort mark ENDED first so remote devices immediately drop cached session
+            runCatching { repository.endSession(sessionId) }
             val res = repository.deleteSession(sessionId)
             res.onSuccess {
                 _snackbarMessage.value = "Link removed"
@@ -540,5 +681,6 @@ class LensLinkViewModel(
     private companion object {
         const val TAG = "LensLinkVM"
         const val STOP_TIMEOUT_MS = 5000L
+        const val MAX_MULTI_STREAMS = 6
     }
 }

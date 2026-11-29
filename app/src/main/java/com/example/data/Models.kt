@@ -26,7 +26,7 @@ enum class SessionMode(val label: String) {
 enum class SessionStatus(val label: String) {
     WAITING("Waiting"),
     LIVE("Live"),
-    PAUSED("Paused"),
+    PAUSED("Standby"),
     ENDED("Ended");
 
     companion object {
@@ -62,9 +62,9 @@ enum class QualityMode(
     val jpegQuality: Int,
     val intervalMs: Long,
 ) {
-    SAVER("Battery Saver", 360, 42, 1400L),
-    BALANCED("Balanced", 480, 52, 850L),
-    SMOOTH("Smooth", 560, 60, 500L);
+    SAVER("Battery Saver", 360, 42, 1300L),
+    BALANCED("Balanced", 480, 52, 750L),
+    SMOOTH("Smooth", 560, 60, 420L);
 
     companion object {
         fun fromRaw(raw: String): QualityMode =
@@ -100,6 +100,8 @@ data class StreamSession(
     val mode: String = SessionMode.CCTV.name,
     val allowCamera: Boolean = true,
     val allowScreen: Boolean = true,
+    val allowMic: Boolean = false,
+    val coverPhotoBase64: String = "",
     val status: String = SessionStatus.WAITING.name,
     val activeSource: String = StreamSource.NONE.name,
     val requestedSource: String = StreamSource.CAMERA.name,
@@ -107,6 +109,7 @@ data class StreamSession(
     val torchEnabled: Boolean = false,
     val cameraGranted: Boolean = false,
     val screenGranted: Boolean = false,
+    val micGranted: Boolean = false,
     val qualityMode: String = QualityMode.BALANCED.name,
     val frameCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -131,6 +134,7 @@ data class StreamFrame(
     val sourceType: String = StreamSource.CAMERA.name,
     val cameraFacing: String = CameraFacing.BACK.name,
     val imageBase64: String = "",
+    val audioBase64: String = "",
     val width: Int = 0,
     val height: Int = 0,
     @ServerTimestamp val capturedAt: Timestamp? = null,
@@ -157,21 +161,21 @@ object InviteLinkHelper {
     fun buildWebShareLink(sessionId: String): String = "https://lenslink.app/join/$sessionId"
 
     fun buildShareMessage(session: StreamSession): String {
-        val sources = when {
-            session.allowCamera && session.allowScreen -> "camera & screen"
-            session.allowScreen -> "screen"
-            else -> "camera"
-        }
+        val sources = listOfNotNull(
+            if (session.allowCamera) "camera" else null,
+            if (session.allowScreen) "screen" else null,
+            if (session.allowMic) "microphone" else null,
+        ).joinToString(", ").ifBlank { "camera" }
         val modeNote = if (session.modeEnum == SessionMode.CCTV) {
             "CCTV live monitor"
         } else {
-            "live fun share"
+            "live link"
         }
         return buildString {
             appendLine("Join my LensLink $modeNote: \"${session.title}\"")
             appendLine("Requested access: $sources (only starts after you accept).")
             appendLine()
-            appendLine("Open Link: ${buildWebShareLink(session.id)}")
+            appendLine("Open in Browser / App: ${buildWebShareLink(session.id)}")
             appendLine("Direct App Link: ${buildDeepLink(session.id)}")
             append("Invite Code: ${session.id}")
         }

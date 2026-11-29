@@ -195,18 +195,21 @@ class LensLinkRepository(
         mode: SessionMode,
         allowCamera: Boolean,
         allowScreen: Boolean,
+        allowMic: Boolean,
+        coverPhotoBase64: String,
         qualityMode: QualityMode,
     ): Result<StreamSession> {
         val sessionId = InviteLinkHelper.generateInviteCode()
         val path = "stream_sessions/$sessionId"
         return try {
             val uid = requireUserId()
-            require(allowCamera || allowScreen) { "Enable at least Camera or Screen sharing." }
+            require(allowCamera || allowScreen || allowMic) { "Enable Camera, Screen, or Microphone." }
             val safeTitle = title.trim().ifBlank {
                 if (mode == SessionMode.CCTV) "Spare Phone CCTV" else "Friend Live Cam"
             }.take(60)
             val safeHostName = hostDisplayName.trim().ifBlank { "Host" }.take(60)
-            val requestedSource = if (allowCamera) StreamSource.CAMERA else StreamSource.SCREEN
+            val safeCover = if (coverPhotoBase64.length <= 220_000) coverPhotoBase64 else ""
+            val requestedSource = if (allowCamera || !allowScreen) StreamSource.CAMERA else StreamSource.SCREEN
 
             val payload = mapOf(
                 "hostUid" to uid,
@@ -218,6 +221,8 @@ class LensLinkRepository(
                 "mode" to mode.name,
                 "allowCamera" to allowCamera,
                 "allowScreen" to allowScreen,
+                "allowMic" to allowMic,
+                "coverPhotoBase64" to safeCover,
                 "status" to SessionStatus.WAITING.name,
                 "activeSource" to StreamSource.NONE.name,
                 "requestedSource" to requestedSource.name,
@@ -225,6 +230,7 @@ class LensLinkRepository(
                 "torchEnabled" to false,
                 "cameraGranted" to false,
                 "screenGranted" to false,
+                "micGranted" to false,
                 "qualityMode" to qualityMode.name,
                 "frameCount" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -241,6 +247,8 @@ class LensLinkRepository(
                     mode = mode.name,
                     allowCamera = allowCamera,
                     allowScreen = allowScreen,
+                    allowMic = allowMic,
+                    coverPhotoBase64 = safeCover,
                     status = SessionStatus.WAITING.name,
                     activeSource = StreamSource.NONE.name,
                     requestedSource = requestedSource.name,
@@ -261,7 +269,9 @@ class LensLinkRepository(
         senderDeviceName: String,
         cameraGranted: Boolean,
         screenGranted: Boolean,
+        micGranted: Boolean,
         initialSource: StreamSource,
+        preserveStandbyIfPaused: Boolean = false,
     ): Result<Unit> {
         val path = "stream_sessions/${session.id}"
         return try {
@@ -273,6 +283,11 @@ class LensLinkRepository(
             } else {
                 listOf(session.hostUid, uid)
             }
+            val targetStatus = if (preserveStandbyIfPaused && session.statusEnum == SessionStatus.PAUSED) {
+                SessionStatus.PAUSED
+            } else {
+                SessionStatus.LIVE
+            }
 
             if (session.senderUid.isBlank()) {
                 // Action 1: Join unclaimed invite
@@ -281,23 +296,25 @@ class LensLinkRepository(
                         "senderUid" to uid,
                         "senderDeviceName" to safeDeviceName,
                         "participantUids" to updatedParticipants,
-                        "status" to SessionStatus.LIVE.name,
+                        "status" to targetStatus.name,
                         "activeSource" to initialSource.name,
                         "cameraGranted" to cameraGranted,
                         "screenGranted" to screenGranted,
+                        "micGranted" to micGranted,
                         "cameraFacing" to session.cameraFacing,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 ).await()
             } else if (session.senderUid == uid) {
-                // Action 3: Reconnect as existing sender
+                // Action 3: Reconnect as existing sender (preserves PAUSED standby when host app is closed)
                 db.collection("stream_sessions").document(session.id).update(
                     mapOf(
                         "senderDeviceName" to safeDeviceName,
-                        "status" to SessionStatus.LIVE.name,
+                        "status" to targetStatus.name,
                         "activeSource" to initialSource.name,
                         "cameraGranted" to cameraGranted,
                         "screenGranted" to screenGranted,
+                        "micGranted" to micGranted,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
                 ).await()
@@ -354,6 +371,7 @@ class LensLinkRepository(
         torchEnabled: Boolean? = null,
         cameraGranted: Boolean? = null,
         screenGranted: Boolean? = null,
+        micGranted: Boolean? = null,
         frameCount: Long? = null,
     ): Result<Unit> {
         val path = "stream_sessions/$sessionId"
@@ -371,6 +389,7 @@ class LensLinkRepository(
             torchEnabled?.let { updates["torchEnabled"] = it }
             cameraGranted?.let { updates["cameraGranted"] = it }
             screenGranted?.let { updates["screenGranted"] = it }
+            micGranted?.let { updates["micGranted"] = it }
             frameCount?.coerceIn(0L, 10_000_000L)?.let { updates["frameCount"] = it }
 
             db.collection("stream_sessions").document(sessionId).update(updates).await()
@@ -434,6 +453,7 @@ class LensLinkRepository(
         imageBase64: String,
         width: Int,
         height: Int,
+        audioBase64: String = "",
     ): Result<Unit> {
         val path = "stream_sessions/${session.id}/frames/latest"
         return try {
@@ -442,7 +462,8 @@ class LensLinkRepository(
             require(sourceType == StreamSource.CAMERA || sourceType == StreamSource.SCREEN) {
                 "Invalid frame source"
             }
-            require(imageBase64.isNotEmpty() && imageBase64.length <= 350_000) {
+            val safeAudio = if (audioBase64.length <= 64_000) audioBase64 else ""
+            require(imageBase64.length <= 350_000 && (imageBase64.isNotEmpty() || safeAudio.isNotEmpty())) {
                 "Frame exceeds size safety limit"
             }
             val participants = if (session.participantUids.isNotEmpty()) {
@@ -464,6 +485,7 @@ class LensLinkRepository(
                 "sourceType" to sourceType.name,
                 "cameraFacing" to cameraFacing.name,
                 "imageBase64" to imageBase64,
+                "audioBase64" to safeAudio,
                 "width" to safeWidth,
                 "height" to safeHeight,
                 "capturedAt" to FieldValue.serverTimestamp(),

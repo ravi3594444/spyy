@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 enum class ConnectionHealth(val label: String) {
     CONNECTED("Online"),
+    STANDBY("Standby"),
     RECONNECTING("Reconnecting"),
     OFFLINE("Offline"),
 }

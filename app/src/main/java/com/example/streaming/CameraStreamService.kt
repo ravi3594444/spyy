@@ -54,11 +54,12 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Resilient background CameraX streaming service with its own LifecycleOwner and WakeLock.
- * - Keeps CCTV / camera feeds running smoothly even when the phone screen turns off or locks.
- * - Uses ConnectivityManager + exponential backoff (like an auto-reconnecting WebSocket)
- *   to reconnect automatically whenever internet drops and returns, or after app/device restart.
- * - Exposes attachPreviewSurface() so the in-app PreviewView attaches cleanly without interrupting capture.
+ * Resilient background CameraX + Microphone streaming service with Standby Keep-Alive.
+ * - Keeps signal connected even when the phone screen turns off, locks, or restarts.
+ * - When the host closes the app or switches the link to Standby (PAUSED), camera hardware
+ *   and microphone capture are cleanly released to save battery and bandwidth while keeping
+ *   the Firestore signal listener and BroadcastSessionStore cache 100% alive.
+ * - Instantly re-binds CameraX + Microphone the moment the host opens the app or taps Wake (LIVE).
  */
 class CameraStreamService : Service(), LifecycleOwner {
 
@@ -67,6 +68,7 @@ class CameraStreamService : Service(), LifecycleOwner {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var repository: LensLinkRepository
+    private lateinit var micCapturer: MicAudioCapturer
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var analysisExecutor: ExecutorService? = null
@@ -89,6 +91,7 @@ class CameraStreamService : Service(), LifecycleOwner {
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         repository = LensLinkRepository(applicationContext)
+        micCapturer = MicAudioCapturer(applicationContext)
         analysisExecutor = Executors.newSingleThreadExecutor()
         activeInstance = this
     }
@@ -127,7 +130,6 @@ class CameraStreamService : Service(), LifecycleOwner {
                     return START_NOT_STICKY
                 }
 
-                // Start silent minimal foreground service required by Android for screen-off camera
                 if (!startMinimalCameraForeground(sessionId)) {
                     teardownAndStop()
                     return START_NOT_STICKY
@@ -165,7 +167,7 @@ class CameraStreamService : Service(), LifecycleOwner {
             val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setContentTitle(getString(R.string.app_name))
-                .setContentText("Camera link active")
+                .setContentText("Link signal ready")
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setSilent(true)
@@ -173,8 +175,17 @@ class CameraStreamService : Service(), LifecycleOwner {
                 .setShowWhen(false)
                 .build()
 
+            val hasMic = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+
             val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                if (hasMic) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                }
             } else {
                 0
             }
@@ -196,7 +207,7 @@ class CameraStreamService : Service(), LifecycleOwner {
                     "Camera Keep-Alive",
                     NotificationManager.IMPORTANCE_MIN,
                 ).apply {
-                    description = "Keeps camera streaming while screen is off and auto-reconnects"
+                    description = "Keeps link signal alive in standby and streams camera when host opens app"
                     setSound(null, null)
                     enableVibration(false)
                     setShowBadge(false)
@@ -224,11 +235,32 @@ class CameraStreamService : Service(), LifecycleOwner {
         wakeLock = null
     }
 
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun syncHardwareForSession(session: StreamSession) {
+        if (session.statusEnum == SessionStatus.LIVE) {
+            _connectionState.value = ConnectionHealth.CONNECTED
+            ensureCameraBoundOnMain(session.cameraFacingEnum, session.torchEnabled)
+            if (session.allowMic && hasMicPermission()) {
+                micCapturer.start()
+            } else {
+                micCapturer.stop()
+            }
+        } else {
+            // STANDBY (PAUSED / WAITING): Release camera & mic completely, KEEP signal listener & cache alive!
+            _connectionState.value = ConnectionHealth.STANDBY
+            micCapturer.stop()
+            unbindCameraForStandbyOnMain()
+        }
+    }
+
     /**
      * WebSocket-style resilient reconnect loop:
      * - Reacts instantaneously when ConnectivityManager detects internet restoration.
-     * - Retries with exponential backoff (1.5s -> 3s -> 6s -> 12s -> 15s) on transient failures.
-     * - Automatically stops and clears persistence if the host turns off the link remotely.
+     * - Preserves PAUSED standby state on reconnect if host app is currently closed.
+     * - Only clears local link cache if the host permanently ends/deletes the link.
      */
     private fun startResilientReconnectLoop(
         sessionId: String,
@@ -241,6 +273,7 @@ class CameraStreamService : Service(), LifecycleOwner {
                 .collectLatest { isOnline ->
                     if (!isOnline) {
                         _connectionState.value = ConnectionHealth.OFFLINE
+                        micCapturer.stop()
                         return@collectLatest
                     }
 
@@ -258,16 +291,16 @@ class CameraStreamService : Service(), LifecycleOwner {
                                 return@collectLatest
                             }
 
-                            // Re-claim / mark LIVE if needed when reconnecting
-                            if (fetched.senderUid.isBlank() ||
-                                fetched.senderUid == userId
-                            ) {
+                            val micOk = fetched.allowMic && hasMicPermission()
+                            if (fetched.senderUid.isBlank() || fetched.senderUid == userId) {
                                 repository.acceptAndJoinSession(
                                     session = fetched,
                                     senderDeviceName = deviceName,
                                     cameraGranted = true,
                                     screenGranted = fetched.screenGranted,
+                                    micGranted = micOk,
                                     initialSource = StreamSource.CAMERA,
+                                    preserveStandbyIfPaused = true,
                                 ).getOrThrow()
                             } else {
                                 BroadcastSessionStore.clear(applicationContext)
@@ -277,12 +310,11 @@ class CameraStreamService : Service(), LifecycleOwner {
 
                             frameSeqCounter.set(maxOf(frameSeqCounter.get(), fetched.frameCount))
                             currentSessionRef.set(fetched)
-                            _connectionState.value = ConnectionHealth.CONNECTED
                             _reconnectAttempt.value = 0
 
-                            ensureCameraBoundOnMain(fetched.cameraFacingEnum, fetched.torchEnabled)
+                            syncHardwareForSession(fetched)
 
-                            // Maintain live Firestore gRPC stream for remote controls & status changes
+                            // Maintain live Firestore gRPC stream for instant Wake / Standby / Lens / Torch signals
                             repository.observeSession(sessionId, userId).collect { updated ->
                                 if (updated == null || updated.statusEnum == SessionStatus.ENDED) {
                                     BroadcastSessionStore.clear(applicationContext)
@@ -290,8 +322,7 @@ class CameraStreamService : Service(), LifecycleOwner {
                                     return@collect
                                 }
                                 currentSessionRef.set(updated)
-                                _connectionState.value = ConnectionHealth.CONNECTED
-                                ensureCameraBoundOnMain(updated.cameraFacingEnum, updated.torchEnabled)
+                                syncHardwareForSession(updated)
                             }
                         } catch (ce: CancellationException) {
                             throw ce
@@ -303,6 +334,16 @@ class CameraStreamService : Service(), LifecycleOwner {
                         }
                     }
                 }
+        }
+    }
+
+    private fun unbindCameraForStandbyOnMain() {
+        ContextCompat.getMainExecutor(this).execute {
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+            boundCamera = null
+            boundFacing = null
+            previewUseCase = null
+            runCatching { cameraProvider?.unbindAll() }
         }
     }
 
@@ -322,6 +363,7 @@ class CameraStreamService : Service(), LifecycleOwner {
         future.addListener({
             try {
                 if (!_isRunning.value) return@addListener
+                if (currentSessionRef.get()?.statusEnum != SessionStatus.LIVE) return@addListener
                 val provider = future.get()
                 cameraProvider = provider
                 provider.unbindAll()
@@ -349,7 +391,8 @@ class CameraStreamService : Service(), LifecycleOwner {
                                 val isOnline = _connectionState.value == ConnectionHealth.CONNECTED
                                 val prev = lastCaptureMs.get()
 
-                                if (isLive && isOnline && now - prev >= quality.intervalMs &&
+                                if (isLive && isOnline && !frameUploadInFlight.get() &&
+                                    now - prev >= quality.intervalMs &&
                                     lastCaptureMs.compareAndSet(prev, now)
                                 ) {
                                     val encoded = FrameEncoder.encodeImageProxy(
@@ -358,7 +401,12 @@ class CameraStreamService : Service(), LifecycleOwner {
                                         mirrorHorizontally = session?.cameraFacingEnum == CameraFacing.FRONT,
                                     )
                                     if (encoded != null && session != null) {
-                                        uploadEncodedFrame(session, encoded)
+                                        val audioChunk = if (session.allowMic && hasMicPermission()) {
+                                            micCapturer.drainBase64Chunk()
+                                        } else {
+                                            ""
+                                        }
+                                        uploadEncodedFrame(session, encoded, audioChunk)
                                     }
                                 }
                             } catch (e: Exception) {
@@ -412,7 +460,11 @@ class CameraStreamService : Service(), LifecycleOwner {
         }
     }
 
-    private fun uploadEncodedFrame(session: StreamSession, encoded: EncodedFrame) {
+    private fun uploadEncodedFrame(
+        session: StreamSession,
+        encoded: EncodedFrame,
+        audioBase64: String,
+    ) {
         if (!frameUploadInFlight.compareAndSet(false, true)) return
         serviceScope.launch {
             try {
@@ -425,6 +477,7 @@ class CameraStreamService : Service(), LifecycleOwner {
                     imageBase64 = encoded.base64Jpeg,
                     width = encoded.width,
                     height = encoded.height,
+                    audioBase64 = audioBase64,
                 )
                 if (res.isSuccess) {
                     _sentFrameCount.value = seq
@@ -448,6 +501,7 @@ class CameraStreamService : Service(), LifecycleOwner {
         reconnectLoopJob?.cancel()
         reconnectLoopJob = null
         currentSessionRef.set(null)
+        micCapturer.stop()
         _isRunning.value = false
         _activeSessionId.value = null
         _connectionState.value = ConnectionHealth.OFFLINE
@@ -471,6 +525,7 @@ class CameraStreamService : Service(), LifecycleOwner {
         }
         reconnectLoopJob?.cancel()
         serviceScope.cancel()
+        micCapturer.stop()
         releaseWakeLock()
         runCatching { boundCamera?.cameraControl?.enableTorch(false) }
         runCatching { cameraProvider?.unbindAll() }
@@ -486,7 +541,7 @@ class CameraStreamService : Service(), LifecycleOwner {
         private const val TAG = "CameraStreamService"
         private const val CHANNEL_ID = "lenslink_camera_keepalive"
         private const val NOTIFICATION_ID = 4105
-        private const val WAKELOCK_TIMEOUT_MS = 12L * 60L * 60L * 1000L // 12 hours safety cap
+        private const val WAKELOCK_TIMEOUT_MS = 12L * 60L * 60L * 1000L
 
         const val ACTION_START = "com.example.streaming.ACTION_START_CAMERA_SERVICE"
         const val ACTION_STOP = "com.example.streaming.ACTION_STOP_CAMERA_SERVICE"

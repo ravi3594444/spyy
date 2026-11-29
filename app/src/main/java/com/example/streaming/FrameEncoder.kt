@@ -1,8 +1,10 @@
 package com.example.streaming
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.net.Uri
 import android.util.Base64
 import androidx.camera.core.ImageProxy
 import com.example.data.QualityMode
@@ -19,6 +21,42 @@ data class EncodedFrame(
 
 object FrameEncoder {
     private const val MAX_BASE64_CHARS = 320_000
+    private const val MAX_COVER_BASE64_CHARS = 210_000
+
+    fun encodeCoverPhotoFromUri(context: Context, uri: Uri): String? {
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxSide = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            var sampleSize = 1
+            while (maxSide / (sampleSize * 2) >= 720) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+            val scaled = transformBitmap(raw, rotationDegrees = 0, maxDimensionPx = 720, mirrorHorizontally = false)
+            if (scaled !== raw) raw.recycle()
+
+            var quality = 74
+            val out = ByteArrayOutputStream()
+            var base64 = ""
+            repeat(4) {
+                out.reset()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                if (base64.length <= MAX_COVER_BASE64_CHARS) {
+                    scaled.recycle()
+                    return base64
+                }
+                quality = (quality * 0.7f).roundToInt().coerceAtLeast(25)
+            }
+            scaled.recycle()
+            base64.takeIf { it.isNotEmpty() && it.length <= MAX_COVER_BASE64_CHARS }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun encodeImageProxy(
         imageProxy: ImageProxy,

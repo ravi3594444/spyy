@@ -78,7 +78,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -256,6 +259,7 @@ private fun AuthenticatedLensLinkShell(
     )
 
     val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
+    val liveFramesBySession by viewModel.liveFramesBySession.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val activeViewerId by viewModel.activeViewerSessionId.collectAsStateWithLifecycle()
     val viewerSessionState by viewModel.viewerSession.collectAsStateWithLifecycle()
@@ -266,6 +270,23 @@ private fun AuthenticatedLensLinkShell(
     val sentFrameCount by viewModel.sentFrameCount.collectAsStateWithLifecycle()
     val lastFrameKb by viewModel.lastFrameKb.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+    // Host Smart Standby: when app closes/backgrounds, pause video/mic while keeping signals & remote cache alive;
+    // when app re-opens, auto-resume those sessions immediately.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, currentUserId) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onHostAppBackgrounded(context)
+                Lifecycle.Event.ON_START -> viewModel.onHostAppForegrounded(context)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     var currentTab by remember { mutableStateOf(AppTab.MONITOR) }
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -311,10 +332,15 @@ private fun AuthenticatedLensLinkShell(
         }
 
         if (isOnline && broadcastSession == null) {
+            val hasMic = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
             CameraStreamService.start(context, saved.sessionId, saved.deviceName)
             viewModel.resumePersistedBroadcast(
                 sessionId = saved.sessionId,
                 deviceName = saved.deviceName,
+                micGranted = hasMic,
                 onResumed = {
                     currentTab = AppTab.JOIN
                 },
@@ -455,8 +481,8 @@ private fun AuthenticatedLensLinkShell(
                                 onQualityChange = { session, quality ->
                                     viewModel.updateRemoteQuality(session, quality)
                                 },
-                                onTogglePause = { viewModel.togglePauseSession(it) },
-                                onEndSession = { viewModel.endSession(it) },
+                                onToggleStandby = { viewModel.toggleRemoteStandby(context, it) },
+                                onEndSession = { viewModel.endSession(context, it) },
                                 onLinkCopied = { viewModel.showMessage("Link copied") },
                                 modifier = contentMod,
                             )
@@ -466,6 +492,7 @@ private fun AuthenticatedLensLinkShell(
                             AppTab.MONITOR -> {
                                 MonitorDashboardScreen(
                                     sessionsState = sessionsState,
+                                    liveFramesBySession = liveFramesBySession,
                                     currentUserId = currentUserId,
                                     onCreateLinkClick = { mode ->
                                         createSheetMode = mode
@@ -474,8 +501,8 @@ private fun AuthenticatedLensLinkShell(
                                     onOpenViewer = { session ->
                                         viewModel.selectViewerSession(session.id)
                                     },
-                                    onEndSession = { viewModel.endSession(it) },
-                                    onDeleteSession = { viewModel.deleteSession(it) },
+                                    onToggleStandby = { viewModel.toggleRemoteStandby(context, it) },
+                                    onDeleteSession = { viewModel.deleteSession(context, it) },
                                     onLinkCopied = { viewModel.showMessage("Link copied") },
                                     modifier = contentMod,
                                 )
@@ -494,25 +521,27 @@ private fun AuthenticatedLensLinkShell(
                                         deepLinkCodeForJoin = null
                                         viewModel.clearInviteLookup()
                                     },
-                                    onAcceptAndStart = { session, deviceName, camOk, screenOk, source ->
+                                    onAcceptAndStart = { session, deviceName, camOk, screenOk, micOk, source ->
                                         viewModel.acceptAndStartBroadcast(
                                             session = session,
                                             deviceName = deviceName,
                                             cameraGranted = camOk,
                                             screenGranted = screenOk,
+                                            micGranted = micOk,
                                             initialSource = source,
                                             onJoined = { deepLinkCodeForJoin = null },
                                         )
                                     },
-                                    onPushFrame = { session, source, facing, encoded ->
-                                        viewModel.pushCapturedFrame(session, source, facing, encoded)
+                                    onPushFrame = { session, source, facing, encoded, audioB64 ->
+                                        viewModel.pushCapturedFrame(session, source, facing, encoded, audioB64)
                                     },
-                                    onUpdateSenderSource = { sessionId, source, camOk, screenOk ->
+                                    onUpdateSenderSource = { sessionId, source, camOk, screenOk, micOk ->
                                         viewModel.updateSenderSource(
                                             sessionId = sessionId,
                                             activeSource = source,
                                             cameraGranted = camOk,
                                             screenGranted = screenOk,
+                                            micGranted = micOk,
                                         )
                                     },
                                     onStopBroadcast = { endRemote ->
@@ -556,14 +585,18 @@ private fun AuthenticatedLensLinkShell(
     if (showCreateSheet) {
         CreateLinkBottomSheet(
             initialMode = createSheetMode,
+            defaultQuality = preferences.qualityEnum,
             isCreating = isCreatingLink,
             onDismiss = { showCreateSheet = false },
-            onCreate = { title, mode, allowCam, allowScreen ->
+            onCreate = { title, mode, allowCam, allowScreen, allowMic, coverPhotoBase64, qualityMode ->
                 viewModel.createShareableLink(
                     title = title,
                     mode = mode,
                     allowCamera = allowCam,
                     allowScreen = allowScreen,
+                    allowMic = allowMic,
+                    coverPhotoBase64 = coverPhotoBase64,
+                    qualityMode = qualityMode,
                     onCreated = {
                         showCreateSheet = false
                         currentTab = AppTab.MONITOR

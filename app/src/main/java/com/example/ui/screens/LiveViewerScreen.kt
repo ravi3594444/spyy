@@ -29,12 +29,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Share
@@ -45,8 +46,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +71,8 @@ import com.example.data.SessionStatus
 import com.example.data.StreamSession
 import com.example.data.StreamSource
 import com.example.data.UiState
+import com.example.streaming.FrameEncoder
+import com.example.streaming.LiveAudioPlayer
 import com.example.ui.components.CompactIconButton
 import com.example.ui.components.LiveStatusBadge
 import com.example.ui.components.ModeBadge
@@ -101,13 +108,30 @@ fun LiveViewerScreen(
     onToggleTorch: (StreamSession) -> Unit,
     onRequestSource: (StreamSession, StreamSource) -> Unit,
     onQualityChange: (StreamSession, QualityMode) -> Unit,
-    onTogglePause: (StreamSession) -> Unit,
+    onToggleStandby: (StreamSession) -> Unit,
     onEndSession: (String) -> Unit,
     onLinkCopied: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+
+    // Live Microphone Audio Playback (8kHz PCM chunks carried on StreamFrame)
+    val audioPlayer = remember { LiveAudioPlayer() }
+    var audioEnabled by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        onDispose { audioPlayer.release() }
+    }
+
+    val currentSession = (sessionState as? UiState.Success)?.data
+    LaunchedEffect(liveFrame?.frame?.frameSeq, audioEnabled, currentSession?.status) {
+        if (audioEnabled && currentSession?.statusEnum == SessionStatus.LIVE) {
+            val frame = liveFrame?.frame
+            if (frame != null && frame.audioBase64.isNotBlank()) {
+                audioPlayer.playChunk(frame.frameSeq, frame.audioBase64)
+            }
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -168,13 +192,23 @@ fun LiveViewerScreen(
 
                 val isHost = session.hostUid == currentUserId
                 val isEnded = session.statusEnum == SessionStatus.ENDED
-                val hasVideo = liveFrame?.bitmap != null && !isEnded
+                val isLive = session.statusEnum == SessionStatus.LIVE
+                val isPaused = session.statusEnum == SessionStatus.PAUSED
+                val hasVideo = liveFrame?.bitmap != null && isLive
+
+                val coverBitmap = remember(session.coverPhotoBase64) {
+                    if (session.coverPhotoBase64.isNotBlank()) {
+                        FrameEncoder.decodeBase64ToBitmap(session.coverPhotoBase64)
+                    } else {
+                        null
+                    }
+                }
 
                 val stageBorder by animateColorAsState(
-                    targetValue = if (session.statusEnum == SessionStatus.LIVE) {
-                        SoftNeonGreen.copy(alpha = 0.75f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
+                    targetValue = when (session.statusEnum) {
+                        SessionStatus.LIVE -> SoftNeonGreen.copy(alpha = 0.75f)
+                        SessionStatus.PAUSED -> SoftNeonBlue.copy(alpha = 0.65f)
+                        else -> MaterialTheme.colorScheme.outlineVariant
                     },
                     animationSpec = tween(260),
                     label = "stageBorder",
@@ -227,10 +261,27 @@ fun LiveViewerScreen(
                             }
                         }
 
-                        ModeBadge(mode = session.modeEnum)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ModeBadge(mode = session.modeEnum)
+                            if (isHost && !isEnded) {
+                                CompactIconButton(
+                                    icon = Icons.Rounded.LinkOff,
+                                    contentDescription = "Permanently unlink",
+                                    containerColor = SurfaceMuted,
+                                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    visualSize = 34.dp,
+                                    iconSize = 16.dp,
+                                    onClick = { onEndSession(session.id) },
+                                    modifier = Modifier.testTag("viewer_permanent_unlink_button"),
+                                )
+                            }
+                        }
                     }
 
-                    // Live Viewport / Radar Stage
+                    // Live Viewport / Cover Photo / Radar Stage
                     StaggeredEntrance(index = 0) {
                         Surface(
                             modifier = Modifier
@@ -238,9 +289,9 @@ fun LiveViewerScreen(
                                 .padding(horizontal = 16.dp)
                                 .aspectRatio(4f / 4.7f),
                             shape = RoundedCornerShape(24.dp),
-                            color = if (hasVideo) ViewportObsidian else PureWhite,
+                            color = if (hasVideo || coverBitmap != null) ViewportObsidian else PureWhite,
                             border = BorderStroke(
-                                width = if (session.statusEnum == SessionStatus.LIVE) 1.5.dp else 1.dp,
+                                width = if (isLive) 1.5.dp else 1.dp,
                                 color = stageBorder,
                             ),
                             shadowElevation = 2.dp,
@@ -266,28 +317,53 @@ fun LiveViewerScreen(
                                                 .background(ViewportObsidian),
                                         )
                                     } else {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(20.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center,
-                                        ) {
-                                            if (!isEnded) {
-                                                OpticalRadarPulse(modifier = Modifier.size(96.dp))
-                                                Spacer(modifier = Modifier.height(14.dp))
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            if (coverBitmap != null) {
+                                                val coverImg = remember(coverBitmap) { coverBitmap.asImageBitmap() }
+                                                Image(
+                                                    bitmap = coverImg,
+                                                    contentDescription = "Link cover photo",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(Color.Black.copy(alpha = 0.56f))
+                                                )
                                             }
-                                            Text(
-                                                text = when (session.statusEnum) {
-                                                    SessionStatus.WAITING -> "Waiting for link"
-                                                    SessionStatus.PAUSED -> "Paused"
-                                                    SessionStatus.ENDED -> "Turned off"
-                                                    SessionStatus.LIVE -> "Connecting..."
-                                                },
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = UberInk,
-                                                textAlign = TextAlign.Center,
-                                            )
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(20.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center,
+                                            ) {
+                                                if (!isEnded) {
+                                                    OpticalRadarPulse(modifier = Modifier.size(92.dp))
+                                                    Spacer(modifier = Modifier.height(14.dp))
+                                                }
+                                                Text(
+                                                    text = when (session.statusEnum) {
+                                                        SessionStatus.WAITING -> "Waiting for link"
+                                                        SessionStatus.PAUSED -> "Standby · Signal Cached"
+                                                        SessionStatus.ENDED -> "Permanently unlinked"
+                                                        SessionStatus.LIVE -> "Connecting stream..."
+                                                    },
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = if (coverBitmap != null) PureWhite else UberInk,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                                if (isPaused) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = "Tap Wake anytime to resume live feed",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (coverBitmap != null) PureWhite.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -297,7 +373,7 @@ fun LiveViewerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .then(
-                                            if (hasVideo) {
+                                            if (hasVideo || coverBitmap != null) {
                                                 Modifier.background(
                                                     Brush.verticalGradient(
                                                         listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)
@@ -316,7 +392,7 @@ fun LiveViewerScreen(
                                         activeSource = session.activeSourceEnum,
                                     )
 
-                                    if (liveFrame != null && !isEnded) {
+                                    if (liveFrame != null && isLive) {
                                         val timeStr = remember(liveFrame.frame.capturedAt) {
                                             val date = liveFrame.frame.capturedAt?.toDate() ?: Date()
                                             SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(date)
@@ -335,7 +411,7 @@ fun LiveViewerScreen(
                                     }
                                 }
 
-                                // Bottom Resolution Chip
+                                // Bottom Resolution + Mic Telemetry Chip
                                 if (hasVideo && liveFrame != null) {
                                     Surface(
                                         modifier = Modifier
@@ -345,10 +421,15 @@ fun LiveViewerScreen(
                                         color = Color.Black.copy(alpha = 0.58f),
                                     ) {
                                         Text(
-                                            text = if (liveFrame.frame.sourceEnum == StreamSource.SCREEN) {
-                                                "SCR · ${liveFrame.frame.width}×${liveFrame.frame.height}"
-                                            } else {
-                                                "${liveFrame.frame.cameraFacingEnum.label.uppercase()} · ${liveFrame.frame.width}×${liveFrame.frame.height}"
+                                            text = buildString {
+                                                if (liveFrame.frame.sourceEnum == StreamSource.SCREEN) {
+                                                    append("SCR · ${liveFrame.frame.width}×${liveFrame.frame.height}")
+                                                } else {
+                                                    append("${liveFrame.frame.cameraFacingEnum.label.uppercase()} · ${liveFrame.frame.width}×${liveFrame.frame.height}")
+                                                }
+                                                if (session.allowMic && session.micGranted) {
+                                                    append(if (audioEnabled) " · MIC ON" else " · MUTED")
+                                                }
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = SoftNeonGreen,
@@ -443,44 +524,55 @@ fun LiveViewerScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceEvenly,
                                         ) {
-                                            UberActionCircle(
-                                                icon = Icons.Rounded.Cameraswitch,
-                                                label = if (session.cameraFacingEnum == CameraFacing.BACK) "Back" else "Front",
-                                                active = session.cameraFacingEnum == CameraFacing.FRONT,
-                                                enabled = session.allowCamera,
-                                                onClick = { onFlipCamera(session) },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("viewer_flip_camera_button"),
-                                            )
-                                            UberActionCircle(
-                                                icon = if (session.torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                                                label = "Torch",
-                                                active = session.torchEnabled,
-                                                activeAccent = SoftNeonGreenDeep,
-                                                activeContainer = SoftNeonGreenTint,
-                                                enabled = session.allowCamera && session.cameraFacingEnum == CameraFacing.BACK,
-                                                onClick = { onToggleTorch(session) },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("viewer_torch_button"),
-                                            )
-                                            UberActionCircle(
-                                                icon = if (session.statusEnum == SessionStatus.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                                label = if (session.statusEnum == SessionStatus.PAUSED) "Play" else "Pause",
-                                                active = session.statusEnum == SessionStatus.PAUSED,
-                                                enabled = session.statusEnum != SessionStatus.WAITING,
-                                                onClick = { onTogglePause(session) },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("viewer_pause_button"),
-                                            )
+                                            if (session.allowCamera) {
+                                                UberActionCircle(
+                                                    icon = Icons.Rounded.Cameraswitch,
+                                                    label = if (session.cameraFacingEnum == CameraFacing.BACK) "Back" else "Front",
+                                                    active = session.cameraFacingEnum == CameraFacing.FRONT,
+                                                    enabled = isLive,
+                                                    onClick = { onFlipCamera(session) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("viewer_flip_camera_button"),
+                                                )
+                                                UberActionCircle(
+                                                    icon = if (session.torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                                                    label = "Torch",
+                                                    active = session.torchEnabled,
+                                                    activeAccent = SoftNeonGreenDeep,
+                                                    activeContainer = SoftNeonGreenTint,
+                                                    enabled = isLive && session.cameraFacingEnum == CameraFacing.BACK,
+                                                    onClick = { onToggleTorch(session) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("viewer_torch_button"),
+                                                )
+                                            }
+                                            if (session.allowMic) {
+                                                UberActionCircle(
+                                                    icon = if (audioEnabled) {
+                                                        Icons.AutoMirrored.Rounded.VolumeUp
+                                                    } else {
+                                                        Icons.AutoMirrored.Rounded.VolumeOff
+                                                    },
+                                                    label = if (audioEnabled) "Audio" else "Muted",
+                                                    active = audioEnabled && session.micGranted,
+                                                    activeAccent = SoftNeonGreenDeep,
+                                                    activeContainer = SoftNeonGreenTint,
+                                                    enabled = isLive,
+                                                    onClick = { audioEnabled = !audioEnabled },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("viewer_audio_toggle_button"),
+                                                )
+                                            }
                                             if (session.allowCamera && session.allowScreen) {
                                                 val isScreenReq = session.requestedSourceEnum == StreamSource.SCREEN
                                                 UberActionCircle(
                                                     icon = if (isScreenReq) Icons.Rounded.ScreenShare else Icons.Rounded.Videocam,
                                                     label = if (isScreenReq) "Screen" else "Cam",
                                                     active = isScreenReq,
+                                                    enabled = isLive,
                                                     onClick = {
                                                         onRequestSource(
                                                             session,
@@ -492,13 +584,15 @@ fun LiveViewerScreen(
                                                         .testTag("viewer_source_toggle"),
                                                 )
                                             }
+                                            // Power Off into Standby OR Wake On from Cache anytime!
                                             UberActionCircle(
                                                 icon = Icons.Rounded.PowerSettingsNew,
-                                                label = "Off",
+                                                label = if (isPaused) "Wake" else "Off",
                                                 active = true,
-                                                activeAccent = SoftCrimson,
-                                                activeContainer = SoftCrimsonTint,
-                                                onClick = { onEndSession(session.id) },
+                                                activeAccent = if (isPaused) SoftNeonGreenDeep else SoftCrimson,
+                                                activeContainer = if (isPaused) SoftNeonGreenTint else SoftCrimsonTint,
+                                                enabled = isLive || isPaused,
+                                                onClick = { onToggleStandby(session) },
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .testTag("viewer_turn_off_stream_button"),

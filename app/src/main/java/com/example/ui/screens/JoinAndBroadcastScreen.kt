@@ -18,6 +18,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.ScreenShare
@@ -61,6 +63,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,10 +73,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -88,6 +94,8 @@ import com.example.streaming.CameraBroadcasterPreview
 import com.example.streaming.CameraStreamService
 import com.example.streaming.ConnectionHealth
 import com.example.streaming.EncodedFrame
+import com.example.streaming.FrameEncoder
+import com.example.streaming.MicAudioCapturer
 import com.example.streaming.NetworkReconnectMonitor
 import com.example.streaming.ScreenCaptureService
 import com.example.ui.components.CompactIconButton
@@ -128,10 +136,11 @@ fun JoinAndBroadcastScreen(
         deviceName: String,
         cameraGranted: Boolean,
         screenGranted: Boolean,
+        micGranted: Boolean,
         initialSource: StreamSource,
     ) -> Unit,
-    onPushFrame: (StreamSession, StreamSource, CameraFacing, EncodedFrame) -> Unit,
-    onUpdateSenderSource: (String, StreamSource, Boolean?, Boolean?) -> Unit,
+    onPushFrame: (StreamSession, StreamSource, CameraFacing, EncodedFrame, String) -> Unit,
+    onUpdateSenderSource: (String, StreamSource, Boolean?, Boolean?, Boolean?) -> Unit,
     onStopBroadcast: (endRemoteSession: Boolean) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -149,6 +158,12 @@ fun JoinAndBroadcastScreen(
     var cameraGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var micGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
         )
     }
@@ -171,12 +186,43 @@ fun JoinAndBroadcastScreen(
         mutableStateOf(BroadcastSessionStore.get(context)?.autoReconnect ?: true)
     }
 
+    // Foreground microphone capturer (used when streaming Screen or foreground Camera without service)
+    val foregroundMicCapturer = remember(context) { MicAudioCapturer(context) }
+    DisposableEffect(Unit) {
+        onDispose { foregroundMicCapturer.stop() }
+    }
+
+    val shouldRunForegroundMic = broadcastSession != null &&
+        broadcastSession.statusEnum == SessionStatus.LIVE &&
+        broadcastSession.allowMic &&
+        micGranted &&
+        !(isCameraServiceRunning && activeLocalSource == StreamSource.CAMERA)
+
+    LaunchedEffect(shouldRunForegroundMic) {
+        if (shouldRunForegroundMic) {
+            foregroundMicCapturer.start()
+        } else {
+            foregroundMicCapturer.stop()
+        }
+    }
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         cameraGranted = granted
         if (!granted) {
             onShowMessage("Camera access needed")
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        micGranted = granted
+        if (!granted) {
+            onShowMessage("Microphone access denied")
+        } else if (broadcastSession != null && broadcastSession.statusEnum != SessionStatus.ENDED) {
+            onUpdateSenderSource(broadcastSession.id, activeLocalSource, null, null, true)
         }
     }
 
@@ -190,7 +236,7 @@ fun JoinAndBroadcastScreen(
                 CameraStreamService.stop(context, clearPersisted = false)
                 ScreenCaptureService.start(context, result.resultCode, result.data!!)
                 activeLocalSource = StreamSource.SCREEN
-                onUpdateSenderSource(broadcastSession.id, StreamSource.SCREEN, null, true)
+                onUpdateSenderSource(broadcastSession.id, StreamSource.SCREEN, null, true, null)
             }
         } else {
             onShowMessage("Screen access cancelled")
@@ -204,7 +250,7 @@ fun JoinAndBroadcastScreen(
         }
     }
 
-    // Keep CameraStreamService running when Camera source + Auto Keep-Alive is active
+    // Keep CameraStreamService running when Camera source + Auto Keep-Alive is active (including Standby!)
     LaunchedEffect(
         broadcastSession?.id,
         broadcastSession?.status,
@@ -239,6 +285,7 @@ fun JoinAndBroadcastScreen(
         )
 
         if (active.statusEnum == SessionStatus.ENDED) {
+            foregroundMicCapturer.stop()
             CameraStreamService.stop(context, clearPersisted = true)
             ScreenCaptureService.stop(context)
             BroadcastSessionStore.clear(context)
@@ -246,7 +293,7 @@ fun JoinAndBroadcastScreen(
             pendingScreenData = null
             cctvDimOverlay = false
             onStopBroadcast(false)
-            onShowMessage("Stream turned off")
+            onShowMessage("Link unlinked")
             return@LaunchedEffect
         }
 
@@ -254,11 +301,11 @@ fun JoinAndBroadcastScreen(
         if (requested == StreamSource.CAMERA && cameraGranted && activeLocalSource != StreamSource.CAMERA) {
             ScreenCaptureService.stop(context)
             activeLocalSource = StreamSource.CAMERA
-            onUpdateSenderSource(active.id, StreamSource.CAMERA, true, null)
+            onUpdateSenderSource(active.id, StreamSource.CAMERA, true, null, null)
         } else if (requested == StreamSource.SCREEN && isScreenCapturing && activeLocalSource != StreamSource.SCREEN) {
             CameraStreamService.stop(context, clearPersisted = false)
             activeLocalSource = StreamSource.SCREEN
-            onUpdateSenderSource(active.id, StreamSource.SCREEN, null, true)
+            onUpdateSenderSource(active.id, StreamSource.SCREEN, null, true, null)
         }
     }
 
@@ -266,7 +313,12 @@ fun JoinAndBroadcastScreen(
         val active = broadcastSession ?: return@LaunchedEffect
         val captured = latestScreenFrame ?: return@LaunchedEffect
         if (active.statusEnum == SessionStatus.LIVE && activeLocalSource == StreamSource.SCREEN) {
-            onPushFrame(active, StreamSource.SCREEN, active.cameraFacingEnum, captured.encoded)
+            val audioChunk = if (active.allowMic && micGranted) {
+                foregroundMicCapturer.drainBase64Chunk()
+            } else {
+                ""
+            }
+            onPushFrame(active, StreamSource.SCREEN, active.cameraFacingEnum, captured.encoded, audioChunk)
         }
     }
 
@@ -283,6 +335,7 @@ fun JoinAndBroadcastScreen(
     }
     val effectiveHealth = when {
         !isOnline -> ConnectionHealth.OFFLINE
+        broadcastSession?.statusEnum == SessionStatus.PAUSED -> ConnectionHealth.STANDBY
         isCameraServiceRunning && activeLocalSource == StreamSource.CAMERA -> serviceConnectionState
         else -> ConnectionHealth.CONNECTED
     }
@@ -305,6 +358,7 @@ fun JoinAndBroadcastScreen(
                     activeSource = activeLocalSource,
                     cameraGranted = cameraGranted,
                     screenGranted = isScreenCapturing,
+                    micGranted = micGranted,
                     useBackgroundCameraService = isCameraServiceRunning && autoReconnectEnabled,
                     autoReconnectEnabled = autoReconnectEnabled,
                     connectionHealth = effectiveHealth,
@@ -317,18 +371,21 @@ fun JoinAndBroadcastScreen(
                         autoReconnectEnabled = next
                         if (next) {
                             BroadcastSessionStore.save(context, broadcastSession.id, deviceName, true)
-                            onShowMessage("Screen-off & auto-reconnect ON")
+                            onShowMessage("Standby cache & auto-reconnect ON")
                         } else {
                             BroadcastSessionStore.setAutoReconnect(context, false)
                             CameraStreamService.stop(context, clearPersisted = false)
                             onShowMessage("Auto-reconnect OFF")
                         }
                     },
+                    onRequestMic = {
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
                     onSwitchToCamera = {
                         if (cameraGranted) {
                             ScreenCaptureService.stop(context)
                             activeLocalSource = StreamSource.CAMERA
-                            onUpdateSenderSource(broadcastSession.id, StreamSource.CAMERA, true, null)
+                            onUpdateSenderSource(broadcastSession.id, StreamSource.CAMERA, true, null, null)
                         } else {
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }
@@ -338,15 +395,22 @@ fun JoinAndBroadcastScreen(
                         screenProjectionLauncher.launch(manager.createScreenCaptureIntent())
                     },
                     onCameraFrame = { encoded ->
+                        val audioChunk = if (broadcastSession.allowMic && micGranted) {
+                            foregroundMicCapturer.drainBase64Chunk()
+                        } else {
+                            ""
+                        }
                         onPushFrame(
                             broadcastSession,
                             StreamSource.CAMERA,
                             broadcastSession.cameraFacingEnum,
                             encoded,
+                            audioChunk,
                         )
                     },
                     onCameraError = { onShowMessage(it) },
                     onStop = {
+                        foregroundMicCapturer.stop()
                         CameraStreamService.stop(context, clearPersisted = true)
                         ScreenCaptureService.stop(context)
                         BroadcastSessionStore.clear(context)
@@ -505,6 +569,7 @@ fun JoinAndBroadcastScreen(
                                     onDeviceNameChange = { if (it.length <= 60) deviceName = it },
                                     cameraGranted = cameraGranted,
                                     screenGranted = screenGranted,
+                                    micGranted = micGranted,
                                     onRequestCamera = {
                                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                     },
@@ -512,6 +577,9 @@ fun JoinAndBroadcastScreen(
                                         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                                             as MediaProjectionManager
                                         screenProjectionLauncher.launch(manager.createScreenCaptureIntent())
+                                    },
+                                    onRequestMic = {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     },
                                     onCancel = onClearLookup,
                                     onAcceptAndStart = {
@@ -551,6 +619,7 @@ fun JoinAndBroadcastScreen(
                                             deviceName,
                                             cameraGranted,
                                             screenGranted,
+                                            micGranted && invite.allowMic,
                                             chosenSource,
                                         )
                                     },
@@ -577,7 +646,7 @@ fun JoinAndBroadcastScreen(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "Screen-off CCTV · Auto-reconnect",
+                                text = "Cached Standby · Auto-Reconnect · Mic Ready",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -652,12 +721,21 @@ private fun InviteConsentCard(
     onDeviceNameChange: (String) -> Unit,
     cameraGranted: Boolean,
     screenGranted: Boolean,
+    micGranted: Boolean,
     onRequestCamera: () -> Unit,
     onRequestScreen: () -> Unit,
+    onRequestMic: () -> Unit,
     onCancel: () -> Unit,
     onAcceptAndStart: () -> Unit,
 ) {
     val canStart = (session.allowCamera && cameraGranted) || (session.allowScreen && screenGranted)
+    val coverBitmap = remember(session.coverPhotoBase64) {
+        if (session.coverPhotoBase64.isNotBlank()) {
+            FrameEncoder.decodeBase64ToBitmap(session.coverPhotoBase64)
+        } else {
+            null
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -670,6 +748,19 @@ private fun InviteConsentCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (coverBitmap != null) {
+                val img = remember(coverBitmap) { coverBitmap.asImageBitmap() }
+                Image(
+                    bitmap = img,
+                    contentDescription = "Host link photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -736,6 +827,18 @@ private fun InviteConsentCard(
                             .testTag("grant_screen_permission_button"),
                     )
                 }
+            }
+
+            if (session.allowMic) {
+                CompactPermissionTile(
+                    icon = Icons.Rounded.Mic,
+                    label = "Microphone Audio",
+                    granted = micGranted,
+                    onRequest = onRequestMic,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("grant_mic_permission_button"),
+                )
             }
 
             Row(
@@ -858,6 +961,7 @@ private fun ActiveBroadcastContent(
     activeSource: StreamSource,
     cameraGranted: Boolean,
     screenGranted: Boolean,
+    micGranted: Boolean,
     useBackgroundCameraService: Boolean,
     autoReconnectEnabled: Boolean,
     connectionHealth: ConnectionHealth,
@@ -866,12 +970,15 @@ private fun ActiveBroadcastContent(
     cctvDimOverlay: Boolean,
     onToggleDim: () -> Unit,
     onToggleAutoReconnect: () -> Unit,
+    onRequestMic: () -> Unit,
     onSwitchToCamera: () -> Unit,
     onSwitchToScreen: () -> Unit,
     onCameraFrame: (EncodedFrame) -> Unit,
     onCameraError: (String) -> Unit,
     onStop: () -> Unit,
 ) {
+    val isStandby = session.statusEnum == SessionStatus.PAUSED
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -908,8 +1015,15 @@ private fun ActiveBroadcastContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (connectionHealth != ConnectionHealth.CONNECTED) {
-                        val pillBg = if (connectionHealth == ConnectionHealth.OFFLINE) SoftCrimsonTint else SoftNeonBlueTint
-                        val pillFg = if (connectionHealth == ConnectionHealth.OFFLINE) SoftCrimson else OnSoftNeonBlueTint
+                        val pillBg = when (connectionHealth) {
+                            ConnectionHealth.OFFLINE -> SoftCrimsonTint
+                            ConnectionHealth.STANDBY -> SoftNeonBlueTint
+                            else -> SoftNeonBlueTint
+                        }
+                        val pillFg = when (connectionHealth) {
+                            ConnectionHealth.OFFLINE -> SoftCrimson
+                            else -> OnSoftNeonBlueTint
+                        }
                         Surface(shape = CircleShape, color = pillBg) {
                             Text(
                                 text = connectionHealth.label.uppercase(),
@@ -923,35 +1037,36 @@ private fun ActiveBroadcastContent(
                 }
             }
 
-            // Camera Preview OR Screen Share Radar
+            // Camera Preview OR Standby Keep-Alive Card OR Screen Share Radar
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .aspectRatio(4f / 4.7f),
                 shape = RoundedCornerShape(24.dp),
-                color = if (activeSource == StreamSource.CAMERA) ViewportObsidian else PureWhite,
+                color = if (!isStandby && activeSource == StreamSource.CAMERA) ViewportObsidian else PureWhite,
                 border = BorderStroke(
                     1.5.dp,
                     when (connectionHealth) {
                         ConnectionHealth.CONNECTED -> SoftNeonGreen.copy(alpha = 0.8f)
                         ConnectionHealth.RECONNECTING -> SoftNeonBlue.copy(alpha = 0.8f)
+                        ConnectionHealth.STANDBY -> SoftNeonBlue.copy(alpha = 0.7f)
                         ConnectionHealth.OFFLINE -> SoftCrimson.copy(alpha = 0.65f)
                     },
                 ),
                 shadowElevation = 2.dp,
             ) {
                 AnimatedContent(
-                    targetState = activeSource == StreamSource.CAMERA && cameraGranted,
+                    targetState = !isStandby && activeSource == StreamSource.CAMERA && cameraGranted,
                     transitionSpec = { fadeIn(tween(240)).togetherWith(fadeOut(tween(180))) },
                     label = "broadcastStage",
-                ) { isCameraMode ->
-                    if (isCameraMode) {
+                ) { showLiveCamera ->
+                    if (showLiveCamera) {
                         CameraBroadcasterPreview(
                             cameraFacing = session.cameraFacingEnum,
                             torchEnabled = session.torchEnabled,
                             qualityMode = session.qualityEnum,
-                            isPaused = session.statusEnum == SessionStatus.PAUSED,
+                            isPaused = false,
                             onFrameEncoded = onCameraFrame,
                             onCameraError = onCameraError,
                             useBackgroundService = useBackgroundCameraService,
@@ -960,7 +1075,7 @@ private fun ActiveBroadcastContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(20.dp),
+                                .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -971,10 +1086,20 @@ private fun ActiveBroadcastContent(
                             )
                             Spacer(Modifier.height(14.dp))
                             Text(
-                                text = if (session.statusEnum == SessionStatus.PAUSED) "Paused" else "Screen Live",
+                                text = if (isStandby) "Standby · Signal Connected" else "Screen Live",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = UberInk,
+                                textAlign = TextAlign.Center,
                             )
+                            if (isStandby) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Video & mic paused · link stays cached to wake anytime",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
@@ -1023,10 +1148,21 @@ private fun ActiveBroadcastContent(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            if (session.allowMic) {
+                                UberActionCircle(
+                                    icon = Icons.Rounded.Mic,
+                                    label = if (micGranted) "Mic On" else "Mic",
+                                    active = micGranted,
+                                    activeAccent = SoftNeonGreenDeep,
+                                    activeContainer = SoftNeonGreenTint,
+                                    onClick = { if (!micGranted) onRequestMic() },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             if (activeSource == StreamSource.CAMERA) {
                                 UberActionCircle(
                                     icon = Icons.Rounded.Sync,
-                                    label = "Auto",
+                                    label = "Cache",
                                     active = autoReconnectEnabled,
                                     activeAccent = SoftNeonBlue,
                                     activeContainer = SoftNeonBlueTint,

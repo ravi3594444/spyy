@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -20,6 +24,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,10 +40,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Videocam
@@ -52,8 +62,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -62,15 +70,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,10 +92,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.InviteLinkHelper
+import com.example.data.QualityMode
 import com.example.data.SessionMode
 import com.example.data.SessionStatus
 import com.example.data.StreamSession
 import com.example.data.StreamSource
+import com.example.streaming.FrameEncoder
 import com.example.ui.theme.OnSoftNeonBlueTint
 import com.example.ui.theme.OnSoftNeonGreenTint
 import com.example.ui.theme.PureWhite
@@ -94,7 +108,10 @@ import com.example.ui.theme.SoftNeonGreenDeep
 import com.example.ui.theme.SoftNeonGreenTint
 import com.example.ui.theme.SurfaceMuted
 import com.example.ui.theme.UberInk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 fun shareInviteLink(context: Context, session: StreamSession) {
     val shareText = InviteLinkHelper.buildShareMessage(session)
@@ -343,8 +360,8 @@ fun LiveStatusBadge(
             BadgeStyle(SoftNeonGreenTint, OnSoftNeonGreenTint, SoftNeonGreen, "LIVE$suffix")
         }
         SessionStatus.WAITING -> BadgeStyle(SoftNeonBlueTint, OnSoftNeonBlueTint, SoftNeonBlue, "WAIT")
-        SessionStatus.PAUSED -> BadgeStyle(SurfaceMuted, MaterialTheme.colorScheme.onSurfaceVariant, SoftNeonBlue, "PAUSE")
-        SessionStatus.ENDED -> BadgeStyle(SurfaceMuted, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.outline, "OFF")
+        SessionStatus.PAUSED -> BadgeStyle(SoftNeonBlueTint.copy(alpha = 0.7f), OnSoftNeonBlueTint, SoftNeonBlue, "STANDBY")
+        SessionStatus.ENDED -> BadgeStyle(SurfaceMuted, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.outline, "UNLINKED")
     }
 
     val shouldPulse = status == SessionStatus.LIVE || status == SessionStatus.WAITING
@@ -495,15 +512,47 @@ fun OpticalRadarPulse(
 @Composable
 fun CreateLinkBottomSheet(
     initialMode: SessionMode = SessionMode.CCTV,
+    defaultQuality: QualityMode = QualityMode.BALANCED,
     isCreating: Boolean,
     onDismiss: () -> Unit,
-    onCreate: (title: String, mode: SessionMode, allowCamera: Boolean, allowScreen: Boolean) -> Unit,
+    onCreate: (
+        title: String,
+        mode: SessionMode,
+        allowCamera: Boolean,
+        allowScreen: Boolean,
+        allowMic: Boolean,
+        coverPhotoBase64: String,
+        qualityMode: QualityMode,
+    ) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember(initialMode) { mutableStateOf(initialMode) }
     var title by remember { mutableStateOf("") }
     var allowCamera by remember { mutableStateOf(true) }
     var allowScreen by remember(initialMode) { mutableStateOf(initialMode == SessionMode.FRIEND_FUN) }
+    var allowMic by remember { mutableStateOf(true) }
+    var selectedQuality by remember(defaultQuality) { mutableStateOf(defaultQuality) }
+    var coverPhotoBase64 by remember { mutableStateOf("") }
+    var coverPhotoPreview by remember { mutableStateOf<Bitmap?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val encoded = FrameEncoder.encodeCoverPhotoFromUri(context, uri)
+                if (!encoded.isNullOrBlank()) {
+                    val bmp = FrameEncoder.decodeBase64ToBitmap(encoded)
+                    withContext(Dispatchers.Main) {
+                        coverPhotoBase64 = encoded
+                        coverPhotoPreview = bmp
+                    }
+                }
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -519,11 +568,12 @@ fun CreateLinkBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "New Link",
+                text = "Configure Link",
                 style = MaterialTheme.typography.headlineSmall,
                 color = UberInk,
             )
@@ -587,18 +637,109 @@ fun CreateLinkBottomSheet(
                 ),
             )
 
-            // Compact Inline Camera / Screen Toggles
+            // Zero-Permission Photo Picker Cover Photo Card (shown when friend opens link in browser or app)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .springClickable {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                    .testTag("pick_cover_photo_button"),
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceMuted.copy(alpha = 0.55f),
+                border = BorderStroke(
+                    1.dp,
+                    if (coverPhotoPreview != null) SoftNeonBlue.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.outlineVariant,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        val bmp = coverPhotoPreview
+                        if (bmp != null) {
+                            val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                            Image(
+                                bitmap = imgBmp,
+                                contentDescription = "Link cover photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                        } else {
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = SoftNeonBlueTint,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                                        contentDescription = "Add link photo",
+                                        tint = SoftNeonBlue,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = if (coverPhotoPreview != null) "Cover photo attached" else "Add link photo",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = UberInk,
+                            )
+                            Text(
+                                text = "Shown in browser & app when link opens",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (coverPhotoPreview != null) {
+                        CompactIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Remove cover photo",
+                            containerColor = PureWhite,
+                            iconTint = UberInk,
+                            visualSize = 32.dp,
+                            iconSize = 15.dp,
+                            onClick = {
+                                coverPhotoBase64 = ""
+                                coverPhotoPreview = null
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Configurable Permissions: Camera, Screen, Microphone
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CompactToggleChip(
                     icon = Icons.Rounded.Videocam,
-                    label = "Camera",
+                    label = "Cam",
                     checked = allowCamera,
                     accent = SoftNeonGreenDeep,
                     accentBg = SoftNeonGreenTint,
-                    onToggle = { if (!allowCamera || allowScreen) allowCamera = !allowCamera },
+                    onToggle = { if (!allowCamera || allowScreen || allowMic) allowCamera = !allowCamera },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("toggle_allow_camera"),
@@ -609,16 +750,77 @@ fun CreateLinkBottomSheet(
                     checked = allowScreen,
                     accent = SoftNeonBlue,
                     accentBg = SoftNeonBlueTint,
-                    onToggle = { if (!allowScreen || allowCamera) allowScreen = !allowScreen },
+                    onToggle = { if (!allowScreen || allowCamera || allowMic) allowScreen = !allowScreen },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("toggle_allow_screen"),
                 )
+                CompactToggleChip(
+                    icon = Icons.Rounded.Mic,
+                    label = "Mic",
+                    checked = allowMic,
+                    accent = SoftNeonGreenDeep,
+                    accentBg = SoftNeonGreenTint,
+                    onToggle = { if (!allowMic || allowCamera || allowScreen) allowMic = !allowMic },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("toggle_allow_mic"),
+                )
+            }
+
+            // Quality Preset Segmented Selector
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SurfaceMuted,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    QualityMode.entries.forEach { quality ->
+                        val selected = selectedQuality == quality
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) PureWhite else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "createQBg",
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .springClickable(pressedScale = 0.96f) { selectedQuality = quality },
+                            shape = RoundedCornerShape(9.dp),
+                            color = chipBg,
+                            shadowElevation = if (selected) 1.dp else 0.dp,
+                        ) {
+                            Text(
+                                text = quality.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) UberInk else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             Button(
-                onClick = { onCreate(title, mode, allowCamera, allowScreen) },
-                enabled = !isCreating && (allowCamera || allowScreen),
+                onClick = {
+                    onCreate(
+                        title,
+                        mode,
+                        allowCamera,
+                        allowScreen,
+                        allowMic,
+                        coverPhotoBase64,
+                        selectedQuality,
+                    )
+                },
+                enabled = !isCreating && (allowCamera || allowScreen || allowMic),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
@@ -702,44 +904,33 @@ private fun CompactToggleChip(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg by animateColorAsState(if (checked) accentBg.copy(alpha = 0.7f) else PureWhite, tween(200), label = "tBg")
+    val bg by animateColorAsState(if (checked) accentBg.copy(alpha = 0.8f) else PureWhite, tween(200), label = "tBg")
     Surface(
         modifier = modifier
-            .height(48.dp)
+            .height(50.dp)
             .clip(RoundedCornerShape(14.dp))
             .springClickable(onClick = onToggle),
         shape = RoundedCornerShape(14.dp),
         color = bg,
-        border = BorderStroke(1.dp, if (checked) accent.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, if (checked) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (checked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = UberInk,
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = { onToggle() },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = PureWhite,
-                    checkedTrackColor = accent,
-                ),
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (checked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (checked) UberInk else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }

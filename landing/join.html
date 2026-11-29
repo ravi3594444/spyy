@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>22ndxai · LensLink Live Connect</title>
+  <meta name="theme-color" content="#000000" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@200;300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --black: #000000;
+      --surface-1: #070707;
+      --surface-2: #0e0e0e;
+      --hairline: rgba(255, 255, 255, 0.10);
+      --hairline-strong: rgba(255, 255, 255, 0.22);
+      --white: #ffffff;
+      --silver: #9298a4;
+      --muted: #585d68;
+      --green: #12e37d;
+      --blue: #3b8cff;
+      --red: #ff4d5e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: var(--black);
+      color: var(--white);
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .corner-brand {
+      position: fixed;
+      top: 22px;
+      left: 24px;
+      z-index: 40;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: var(--white);
+    }
+
+    .corner-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .corner-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.14em;
+    }
+
+    .wrap {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 78px 18px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface-1);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
+      overflow: hidden;
+    }
+
+    .cover-photo-wrap {
+      display: none;
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: #0a0a0a;
+      border-bottom: 1px solid var(--hairline);
+      overflow: hidden;
+    }
+
+    .cover-photo-wrap.visible { display: block; }
+
+    .cover-photo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .cover-photo-overlay {
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 46%;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.92), transparent);
+      pointer-events: none;
+    }
+
+    .cover-badge {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid var(--hairline-strong);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: var(--white);
+      backdrop-filter: blur(8px);
+    }
+
+    .card-body {
+      padding: 22px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .code-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: var(--green);
+      text-transform: uppercase;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-2);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: var(--silver);
+    }
+
+    .status-chip.live {
+      border-color: rgba(18, 227, 125, 0.45);
+      background: rgba(18, 227, 125, 0.10);
+      color: var(--green);
+    }
+
+    .status-chip.standby {
+      border-color: rgba(59, 140, 255, 0.45);
+      background: rgba(59, 140, 255, 0.10);
+      color: var(--blue);
+    }
+
+    h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      font-size: 13.5px;
+      font-weight: 300;
+      color: var(--silver);
+      line-height: 1.55;
+    }
+
+    .perm-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .perm-pill {
+      padding: 12px 10px;
+      border-radius: 14px;
+      border: 1px solid var(--hairline);
+      background: var(--surface-2);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--silver);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .perm-pill.granted {
+      border-color: rgba(18, 227, 125, 0.55);
+      background: rgba(18, 227, 125, 0.08);
+      color: var(--white);
+    }
+
+    .perm-pill.hidden { display: none; }
+
+    .perm-state {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .perm-pill.granted .perm-state { color: var(--green); }
+
+    .preview-stage {
+      display: none;
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #050505;
+      border: 1px solid var(--hairline-strong);
+    }
+
+    .preview-stage.visible { display: block; }
+
+    .preview-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #000;
+    }
+
+    .preview-hud {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid var(--hairline);
+      color: var(--silver);
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      height: 46px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--black);
+      color: var(--white);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--white);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 48px;
+      padding: 0 20px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-white { background: var(--white); color: var(--black); width: 100%; }
+    .btn-green { background: var(--green); color: var(--black); width: 100%; }
+    .btn-outline {
+      background: transparent;
+      border-color: var(--hairline-strong);
+      color: var(--white);
+      width: 100%;
+    }
+    .btn-danger {
+      background: rgba(255, 77, 94, 0.14);
+      border-color: rgba(255, 77, 94, 0.45);
+      color: var(--red);
+      width: 100%;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .cache-banner {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(18, 227, 125, 0.07);
+      border: 1px solid rgba(18, 227, 125, 0.28);
+      font-size: 12px;
+      color: var(--silver);
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .cache-banner.visible { display: flex; }
+
+    .error-box {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(255, 77, 94, 0.10);
+      border: 1px solid rgba(255, 77, 94, 0.35);
+      color: #ff8e99;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+
+    .error-box.visible { display: block; }
+
+    .foot-note {
+      text-align: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+  </style>
+</head>
+<body>
+  <a class="corner-brand" href="/">
+    <span class="corner-dot"></span>
+    <span class="corner-label">22ndxai</span>
+  </a>
+
+  <main class="wrap">
+    <div id="cacheBanner" class="cache-banner">
+      <div>
+        <strong style="color:#fff;">Cached Link Restored</strong><br />
+        <span id="cacheBannerText">Ready to reconnect anytime</span>
+      </div>
+      <button id="clearCacheBtn" class="btn btn-outline" style="width:auto;height:34px;padding:0 12px;font-size:11px;" type="button">Forget</button>
+    </div>
+
+    <section class="card">
+      <!-- Attached Cover Photo from Host Link -->
+      <div id="coverPhotoWrap" class="cover-photo-wrap">
+        <img id="coverPhotoImg" class="cover-photo-img" alt="Link cover photo" />
+        <div class="cover-photo-overlay"></div>
+        <span id="coverModeBadge" class="cover-badge">LIVE LINK</span>
+      </div>
+
+      <div class="card-body">
+        <div class="meta-row">
+          <span id="codeTag" class="code-tag">LENSLINK INVITE</span>
+          <span id="statusChip" class="status-chip">READY</span>
+        </div>
+
+        <div>
+          <h1 id="sessionTitle">Connect to Live Link</h1>
+          <p id="sessionSubtitle" class="subtitle" style="margin-top:6px;">
+            Sign in with Google or open directly in the Android app to review the photo and grant requested permissions.
+          </p>
+        </div>
+
+        <!-- Manual code box when visiting /join without code -->
+        <div id="codeInputRow" class="input-row" style="display:none;">
+          <input id="manualCodeInput" type="text" placeholder="Enter code e.g. LL8K4M9P2Q" />
+          <button id="lookupManualBtn" class="btn btn-white" style="width:auto;height:46px;" type="button">Load</button>
+        </div>
+
+        <div id="errorBox" class="error-box"></div>
+
+        <!-- Auth Step -->
+        <div id="authBlock" style="display:flex;flex-direction:column;gap:10px;">
+          <button id="googleSignInBtn" class="btn btn-white" type="button">Sign in with Google to Connect</button>
+          <a id="deepLinkBtn" class="btn btn-outline" href="lenslink://join">Open in Android App</a>
+        </div>
+
+        <!-- Permission & Consent Controls (Shown after session loads) -->
+        <div id="consentBlock" style="display:none;flex-direction:column;gap:14px;">
+          <div class="perm-grid">
+            <button id="permCamBtn" class="perm-pill" type="button">
+              <span>Camera</span>
+              <span id="permCamState" class="perm-state">TAP ALLOW</span>
+            </button>
+            <button id="permScreenBtn" class="perm-pill" type="button">
+              <span>Screen</span>
+              <span id="permScreenState" class="perm-state">TAP ALLOW</span>
+            </button>
+            <button id="permMicBtn" class="perm-pill" type="button">
+              <span>Microphone</span>
+              <span id="permMicState" class="perm-state">TAP ALLOW</span>
+            </button>
+          </div>
+
+          <div id="previewStage" class="preview-stage">
+            <video id="previewVideo" class="preview-video" autoplay muted playsinline></video>
+            <div class="preview-hud">
+              <span id="hudLeft">WAITING</span>
+              <span id="hudRight">0f · 0KB</span>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="startLiveBtn" class="btn btn-green" type="button">Allow &amp; Connect Live</button>
+            <button id="stopLiveBtn" class="btn btn-danger" style="display:none;" type="button">Disconnect</button>
+          </div>
+
+          <a id="deepLinkSecondaryBtn" class="btn btn-outline" href="lenslink://join">Or Open in Android App</a>
+        </div>
+      </div>
+    </section>
+
+    <p class="foot-note">BROWSER CACHE KEEP-ALIVE · VIDEO PAUSES WHEN HOST APP IS CLOSED</p>
+  </main>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      onSnapshot,
+      serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+    const DATABASE_ID = 'ai-studio-android-lenslink-50259845-d356-41e3-8e68-63c7928d21a5';
+    const CACHE_KEY = 'lenslink_browser_cache_v1';
+
+    // Public Firebase client configuration for gen-lang-client-0021494217
+    const firebaseConfig = {
+      apiKey: ['AIzaSy', 'AE7mAGnpwkFXew6cxrjwePewkUx9QPVqA'].join(''),
+      authDomain: 'gen-lang-client-0021494217.firebaseapp.com',
+      projectId: 'gen-lang-client-0021494217',
+      storageBucket: 'gen-lang-client-0021494217.firebasestorage.app',
+      messagingSenderId: '857981156925',
+      appId: '1:857981156925:android:242369492f896a3b497454',
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app, DATABASE_ID);
+
+    // DOM Elements
+    const coverPhotoWrap = document.getElementById('coverPhotoWrap');
+    const coverPhotoImg = document.getElementById('coverPhotoImg');
+    const coverModeBadge = document.getElementById('coverModeBadge');
+    const codeTag = document.getElementById('codeTag');
+    const statusChip = document.getElementById('statusChip');
+    const sessionTitle = document.getElementById('sessionTitle');
+    const sessionSubtitle = document.getElementById('sessionSubtitle');
+    const codeInputRow = document.getElementById('codeInputRow');
+    const manualCodeInput = document.getElementById('manualCodeInput');
+    const lookupManualBtn = document.getElementById('lookupManualBtn');
+    const errorBox = document.getElementById('errorBox');
+    const authBlock = document.getElementById('authBlock');
+    const googleSignInBtn = document.getElementById('googleSignInBtn');
+    const deepLinkBtn = document.getElementById('deepLinkBtn');
+    const deepLinkSecondaryBtn = document.getElementById('deepLinkSecondaryBtn');
+    const consentBlock = document.getElementById('consentBlock');
+    const permCamBtn = document.getElementById('permCamBtn');
+    const permScreenBtn = document.getElementById('permScreenBtn');
+    const permMicBtn = document.getElementById('permMicBtn');
+    const permCamState = document.getElementById('permCamState');
+    const permScreenState = document.getElementById('permScreenState');
+    const permMicState = document.getElementById('permMicState');
+    const previewStage = document.getElementById('previewStage');
+    const previewVideo = document.getElementById('previewVideo');
+    const hudLeft = document.getElementById('hudLeft');
+    const hudRight = document.getElementById('hudRight');
+    const startLiveBtn = document.getElementById('startLiveBtn');
+    const stopLiveBtn = document.getElementById('stopLiveBtn');
+    const cacheBanner = document.getElementById('cacheBanner');
+    const cacheBannerText = document.getElementById('cacheBannerText');
+    const clearCacheBtn = document.getElementById('clearCacheBtn');
+    const captureCanvas = document.getElementById('captureCanvas');
+    const captureCtx = captureCanvas.getContext('2d');
+
+    const QUALITY_MAP = {
+      SAVER: { maxDim: 360, jpeg: 0.44, interval: 1400 },
+      BALANCED: { maxDim: 480, jpeg: 0.54, interval: 850 },
+      SMOOTH: { maxDim: 560, jpeg: 0.62, interval: 500 },
+    };
+
+    let currentUser = null;
+    let activeCode = null;
+    let currentSession = null;
+    let sessionUnsub = null;
+    let mediaStream = null;
+    let audioCtx = null;
+    let audioProcessor = null;
+    let latestAudioPcmBase64 = '';
+    let activeSource = 'CAMERA';
+    let cameraGranted = false;
+    let screenGranted = false;
+    let micGranted = false;
+    let uploadLoopTimer = null;
+    let uploadInFlight = false;
+    let frameSeq = 0;
+
+    function showError(msg) {
+      if (!msg) {
+        errorBox.classList.remove('visible');
+        errorBox.textContent = '';
+      } else {
+        errorBox.textContent = msg;
+        errorBox.classList.add('visible');
+      }
+    }
+
+    function readCache() {
+      try {
+        return JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      } catch {
+        return null;
+      }
+    }
+
+    function saveCache(code, title) {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ code, title, savedAt: Date.now() }));
+      } catch {}
+    }
+
+    function clearCache() {
+      try { localStorage.removeItem(CACHE_KEY); } catch {}
+      cacheBanner.classList.remove('visible');
+    }
+
+    function resolveInitialCode() {
+      const pathMatch = window.location.pathname.match(/\/join\/([A-Za-z0-9_-]{8,32})/i);
+      if (pathMatch && pathMatch[1]) return pathMatch[1].toUpperCase();
+      const params = new URLSearchParams(window.location.search);
+      const qCode = params.get('code');
+      if (qCode && /^[A-Za-z0-9_-]{8,32}$/.test(qCode.trim())) return qCode.trim().toUpperCase();
+      const cached = readCache();
+      if (cached && cached.code) {
+        cacheBanner.classList.add('visible');
+        cacheBannerText.textContent = `${cached.title || cached.code} · cached in browser`;
+        return cached.code;
+      }
+      return null;
+    }
+
+    activeCode = resolveInitialCode();
+    if (activeCode) {
+      codeTag.textContent = `CODE · ${activeCode}`;
+      deepLinkBtn.href = `lenslink://join/${activeCode}`;
+      deepLinkSecondaryBtn.href = `lenslink://join/${activeCode}`;
+    } else {
+      codeInputRow.style.display = 'flex';
+    }
+
+    clearCacheBtn.addEventListener('click', () => {
+      clearCache();
+      stopAllMedia();
+    });
+
+    lookupManualBtn.addEventListener('click', () => {
+      const cleaned = manualCodeInput.value.trim().toUpperCase();
+      if (!/^[A-Za-z0-9_-]{8,32}$/.test(cleaned)) {
+        showError('Enter a valid 8-32 character invite code.');
+        return;
+      }
+      activeCode = cleaned;
+      codeTag.textContent = `CODE · ${activeCode}`;
+      deepLinkBtn.href = `lenslink://join/${activeCode}`;
+      deepLinkSecondaryBtn.href = `lenslink://join/${activeCode}`;
+      showError('');
+      if (currentUser) loadSession(activeCode);
+    });
+
+    googleSignInBtn.addEventListener('click', async () => {
+      showError('');
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (e) {
+        showError(e.message || 'Google sign-in cancelled.');
+      }
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      currentUser = user;
+      if (user) {
+        authBlock.style.display = 'none';
+        if (activeCode) {
+          loadSession(activeCode);
+        } else {
+          codeInputRow.style.display = 'flex';
+        }
+      } else {
+        authBlock.style.display = 'flex';
+        consentBlock.style.display = 'none';
+      }
+    });
+
+    async function loadSession(code) {
+      showError('');
+      statusChip.textContent = 'LOADING...';
+      try {
+        const ref = doc(db, 'stream_sessions', code);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          showError(`Invite ${code} was not found or has been removed.`);
+          statusChip.textContent = 'NOT FOUND';
+          return;
+        }
+        const data = snap.data();
+        if (data.status === 'ENDED') {
+          clearCache();
+          showError('This live link has been permanently ended by the host.');
+          statusChip.textContent = 'ENDED';
+          return;
+        }
+        if (data.senderUid && data.senderUid !== currentUser.uid) {
+          showError('This invite link is already connected to another device.');
+          statusChip.textContent = 'IN USE';
+          return;
+        }
+
+        currentSession = { id: code, ...data };
+        renderSessionCard(currentSession);
+        consentBlock.style.display = 'flex';
+        codeInputRow.style.display = 'none';
+      } catch (e) {
+        showError(e.message || 'Could not load session.');
+        statusChip.textContent = 'ERROR';
+      }
+    }
+
+    function renderSessionCard(s) {
+      sessionTitle.textContent = s.title || 'Live Link';
+      const reqList = [
+        s.allowCamera ? 'Camera' : null,
+        s.allowScreen ? 'Screen' : null,
+        s.allowMic ? 'Microphone' : null,
+      ].filter(Boolean).join(' · ');
+      sessionSubtitle.textContent = `Requested by ${s.hostDisplayName || 'Host'} (${reqList || 'Camera'}). Grant permission below to start.`;
+
+      coverModeBadge.textContent = s.mode === 'CCTV' ? 'CCTV MONITOR' : 'FRIEND SHARE';
+      if (s.coverPhotoBase64 && s.coverPhotoBase64.length > 20) {
+        coverPhotoImg.src = `data:image/jpeg;base64,${s.coverPhotoBase64}`;
+        coverPhotoWrap.classList.add('visible');
+      } else {
+        coverPhotoWrap.classList.remove('visible');
+      }
+
+      permCamBtn.classList.toggle('hidden', !s.allowCamera);
+      permScreenBtn.classList.toggle('hidden', !s.allowScreen);
+      permMicBtn.classList.toggle('hidden', !s.allowMic);
+
+      updateStatusBadge(s.status);
+    }
+
+    function updateStatusBadge(status) {
+      statusChip.classList.remove('live', 'standby');
+      if (status === 'LIVE') {
+        statusChip.classList.add('live');
+        statusChip.textContent = 'LIVE';
+      } else if (status === 'PAUSED') {
+        statusChip.classList.add('standby');
+        statusChip.textContent = 'STANDBY · LINK ALIVE';
+      } else {
+        statusChip.textContent = status || 'READY';
+      }
+    }
+
+    function encodePcm16ToBase64(float32Samples) {
+      const pcm = new Int16Array(float32Samples.length);
+      for (let i = 0; i < float32Samples.length; i++) {
+        const clamped = Math.max(-1, Math.min(1, float32Samples[i]));
+        pcm[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+      }
+      const bytes = new Uint8Array(pcm.buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function attachAudioCapture(stream) {
+      detachAudioCapture();
+      const tracks = stream.getAudioTracks();
+      if (!tracks.length) return;
+      try {
+        const AudioContextCls = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextCls({ sampleRate: 8000 });
+        const source = audioCtx.createMediaStreamSource(new MediaStream([tracks[0]]));
+        audioProcessor = audioCtx.createScriptProcessor(4096, 1, 1);
+        audioProcessor.onaudioprocess = (ev) => {
+          if (!currentSession || currentSession.status !== 'LIVE') return;
+          const samples = ev.inputBuffer.getChannelData(0);
+          latestAudioPcmBase64 = encodePcm16ToBase64(samples);
+        };
+        source.connect(audioProcessor);
+        audioProcessor.connect(audioCtx.destination);
+      } catch {}
+    }
+
+    function detachAudioCapture() {
+      if (audioProcessor) {
+        try { audioProcessor.disconnect(); } catch {}
+        audioProcessor = null;
+      }
+      if (audioCtx) {
+        try { audioCtx.close(); } catch {}
+        audioCtx = null;
+      }
+      latestAudioPcmBase64 = '';
+    }
+
+    async function acquireCamera(facing = 'environment', withAudio = false) {
+      stopMediaTracksOnly();
+      const constraints = {
+        video: { facingMode: facing === 'FRONT' ? 'user' : 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: withAudio,
+      };
+      mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+      previewVideo.srcObject = mediaStream;
+      previewStage.classList.add('visible');
+      cameraGranted = true;
+      activeSource = 'CAMERA';
+      permCamBtn.classList.add('granted');
+      permCamState.textContent = 'ALLOWED';
+      if (withAudio && mediaStream.getAudioTracks().length > 0) {
+        micGranted = true;
+        permMicBtn.classList.add('granted');
+        permMicState.textContent = 'ALLOWED';
+        attachAudioCapture(mediaStream);
+      }
+    }
+
+    async function acquireScreen(withAudio = false) {
+      stopMediaTracksOnly();
+      mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: withAudio });
+      previewVideo.srcObject = mediaStream;
+      previewStage.classList.add('visible');
+      screenGranted = true;
+      activeSource = 'SCREEN';
+      permScreenBtn.classList.add('granted');
+      permScreenState.textContent = 'ALLOWED';
+      if (withAudio && mediaStream.getAudioTracks().length > 0) {
+        micGranted = true;
+        permMicBtn.classList.add('granted');
+        permMicState.textContent = 'ALLOWED';
+        attachAudioCapture(mediaStream);
+      }
+    }
+
+    async function acquireMicOnly() {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micGranted = true;
+      permMicBtn.classList.add('granted');
+      permMicState.textContent = 'ALLOWED';
+      if (mediaStream) {
+        audioStream.getAudioTracks().forEach((t) => mediaStream.addTrack(t));
+        attachAudioCapture(mediaStream);
+      } else {
+        mediaStream = audioStream;
+        attachAudioCapture(audioStream);
+      }
+    }
+
+    permCamBtn.addEventListener('click', async () => {
+      showError('');
+      try {
+        await acquireCamera(currentSession?.cameraFacing || 'BACK', !!currentSession?.allowMic);
+      } catch (e) {
+        showError('Camera permission denied in browser.');
+      }
+    });
+
+    permScreenBtn.addEventListener('click', async () => {
+      showError('');
+      try {
+        await acquireScreen(!!currentSession?.allowMic);
+      } catch (e) {
+        showError('Screen sharing permission cancelled.');
+      }
+    });
+
+    permMicBtn.addEventListener('click', async () => {
+      showError('');
+      try {
+        await acquireMicOnly();
+      } catch (e) {
+        showError('Microphone permission denied in browser.');
+      }
+    });
+
+    startLiveBtn.addEventListener('click', async () => {
+      if (!currentSession || !currentUser) return;
+      showError('');
+      try {
+        if (!cameraGranted && !screenGranted && !micGranted) {
+          if (currentSession.allowCamera) {
+            await acquireCamera(currentSession.cameraFacing || 'BACK', !!currentSession.allowMic);
+          } else if (currentSession.allowScreen) {
+            await acquireScreen(!!currentSession.allowMic);
+          } else if (currentSession.allowMic) {
+            await acquireMicOnly();
+          }
+        }
+
+        const ref = doc(db, 'stream_sessions', currentSession.id);
+        const uid = currentUser.uid;
+        const participants = uid === currentSession.hostUid ? [currentSession.hostUid] : [currentSession.hostUid, uid];
+        const browserLabel = `Web · ${navigator.platform || 'Browser'}`.slice(0, 56);
+
+        const updatePayload = {
+          senderDeviceName: browserLabel,
+          status: currentSession.status === 'PAUSED' ? 'PAUSED' : 'LIVE',
+          activeSource: screenGranted && activeSource === 'SCREEN' ? 'SCREEN' : (cameraGranted ? 'CAMERA' : 'NONE'),
+          cameraGranted,
+          screenGranted,
+          micGranted,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (!currentSession.senderUid) {
+          updatePayload.senderUid = uid;
+          updatePayload.participantUids = participants;
+          updatePayload.cameraFacing = currentSession.cameraFacing || 'BACK';
+        }
+
+        await updateDoc(ref, updatePayload);
+        saveCache(currentSession.id, currentSession.title);
+        cacheBanner.classList.add('visible');
+        cacheBannerText.textContent = `${currentSession.title} · cached for anytime reconnect`;
+
+        startLiveBtn.style.display = 'none';
+        stopLiveBtn.style.display = 'inline-flex';
+        frameSeq = currentSession.frameCount || 0;
+
+        subscribeSessionUpdates(currentSession.id);
+        startFrameRelayLoop();
+      } catch (e) {
+        showError(e.message || 'Unable to connect live stream.');
+      }
+    });
+
+    stopLiveBtn.addEventListener('click', async () => {
+      stopAllMedia();
+      if (currentSession && currentUser) {
+        try {
+          await updateDoc(doc(db, 'stream_sessions', currentSession.id), {
+            status: 'PAUSED',
+            activeSource: 'NONE',
+            updatedAt: serverTimestamp(),
+          });
+        } catch {}
+      }
+      startLiveBtn.style.display = 'inline-flex';
+      stopLiveBtn.style.display = 'none';
+      hudLeft.textContent = 'STANDBY · CACHED';
+    });
+
+    function subscribeSessionUpdates(code) {
+      if (sessionUnsub) sessionUnsub();
+      sessionUnsub = onSnapshot(doc(db, 'stream_sessions', code), async (snap) => {
+        if (!snap.exists()) {
+          clearCache();
+          stopAllMedia();
+          showError('Link removed by host.');
+          return;
+        }
+        const updated = { id: code, ...snap.data() };
+        const prevStatus = currentSession?.status;
+        const prevFacing = currentSession?.cameraFacing;
+        currentSession = updated;
+        updateStatusBadge(updated.status);
+
+        if (updated.status === 'ENDED') {
+          clearCache();
+          stopAllMedia();
+          showError('Session ended by host.');
+          return;
+        }
+
+        if (updated.status === 'PAUSED') {
+          // Host closed app or switched link to standby: pause camera/mic, KEEP signal & cache alive!
+          stopMediaTracksOnly();
+          hudLeft.textContent = 'STANDBY · SIGNAL ALIVE';
+        } else if (updated.status === 'LIVE') {
+          if (prevStatus === 'PAUSED' || !mediaStream || prevFacing !== updated.cameraFacing) {
+            if (activeSource === 'CAMERA' && cameraGranted) {
+              try {
+                await acquireCamera(updated.cameraFacing, micGranted);
+              } catch {}
+            }
+          }
+          hudLeft.textContent = `STREAMING · ${activeSource}`;
+        }
+      });
+    }
+
+    function startFrameRelayLoop() {
+      if (uploadLoopTimer) clearTimeout(uploadLoopTimer);
+
+      const tick = async () => {
+        if (!currentSession || !currentUser || currentSession.status === 'ENDED') return;
+        const q = QUALITY_MAP[currentSession.qualityMode] || QUALITY_MAP.BALANCED;
+
+        if (currentSession.status === 'LIVE' && !uploadInFlight && previewVideo.readyState >= 2) {
+          uploadInFlight = true;
+          try {
+            const vw = previewVideo.videoWidth || 480;
+            const vh = previewVideo.videoHeight || 360;
+            const scale = Math.min(1, q.maxDim / Math.max(vw, vh));
+            const tw = Math.max(16, Math.round(vw * scale));
+            const th = Math.max(16, Math.round(vh * scale));
+            captureCanvas.width = tw;
+            captureCanvas.height = th;
+            captureCtx.drawImage(previewVideo, 0, 0, tw, th);
+            const dataUrl = captureCanvas.toDataURL('image/jpeg', q.jpeg);
+            const base64 = dataUrl.split(',')[1] || '';
+
+            if (base64.length > 0 && base64.length <= 340000) {
+              frameSeq += 1;
+              const audioChunk = latestAudioPcmBase64.length <= 60000 ? latestAudioPcmBase64 : '';
+              latestAudioPcmBase64 = '';
+              const participants = currentSession.participantUids?.length
+                ? currentSession.participantUids
+                : [currentSession.hostUid, currentUser.uid];
+
+              await setDoc(doc(db, 'stream_sessions', currentSession.id, 'frames', 'latest'), {
+                hostUid: currentSession.hostUid,
+                senderUid: currentUser.uid,
+                participantUids: participants,
+                frameSeq,
+                sourceType: activeSource === 'SCREEN' ? 'SCREEN' : 'CAMERA',
+                cameraFacing: currentSession.cameraFacing || 'BACK',
+                imageBase64: base64,
+                audioBase64: audioChunk,
+                width: tw,
+                height: th,
+                capturedAt: serverTimestamp(),
+              });
+
+              const kb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
+              hudRight.textContent = `${frameSeq}f · ${kb}KB${audioChunk ? ' · MIC' : ''}`;
+            }
+          } catch {} finally {
+            uploadInFlight = false;
+          }
+        }
+
+        uploadLoopTimer = setTimeout(tick, q.interval);
+      };
+
+      tick();
+    }
+
+    function stopMediaTracksOnly() {
+      detachAudioCapture();
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      previewVideo.srcObject = null;
+    }
+
+    function stopAllMedia() {
+      if (uploadLoopTimer) {
+        clearTimeout(uploadLoopTimer);
+        uploadLoopTimer = null;
+      }
+      if (sessionUnsub) {
+        sessionUnsub();
+        sessionUnsub = null;
+      }
+      stopMediaTracksOnly();
+      previewStage.classList.remove('visible');
+    }
+  </script>
+</body>
+</html>

@@ -49,7 +49,7 @@
     },
     "StreamSession": {
       "title": "StreamSession",
-      "description": "A shareable live camera or screen streaming session linking a host viewer and a consenting sender device.",
+      "description": "A shareable live camera, screen, and microphone streaming session linking a host viewer and a consenting sender device with optional cover photo.",
       "type": "object",
       "properties": {
         "hostUid": {
@@ -62,11 +62,11 @@
         },
         "senderUid": {
           "type": "string",
-          "description": "Firebase Auth UID of the device broadcasting camera/screen (empty while WAITING)."
+          "description": "Firebase Auth UID of the device broadcasting media (empty while WAITING)."
         },
         "senderDeviceName": {
           "type": "string",
-          "description": "Friendly name of the broadcasting phone or friend's device."
+          "description": "Friendly name of the broadcasting phone or browser device."
         },
         "participantUids": {
           "type": "array",
@@ -74,7 +74,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Session or camera label (e.g., Front Door CCTV or Weekend Hangout)."
+          "description": "Session or camera label (1-60 chars)."
         },
         "mode": {
           "type": "string",
@@ -89,20 +89,28 @@
           "type": "boolean",
           "description": "Whether the link requests screen sharing."
         },
+        "allowMic": {
+          "type": "boolean",
+          "description": "Whether the link requests live microphone audio."
+        },
+        "coverPhotoBase64": {
+          "type": "string",
+          "description": "Optional compressed Base64 JPEG cover photo shown when the invite link is opened (max 220KB)."
+        },
         "status": {
           "type": "string",
           "enum": ["WAITING", "LIVE", "PAUSED", "ENDED"],
-          "description": "Lifecycle status of the live link session."
+          "description": "Lifecycle status: WAITING, LIVE, PAUSED (standby keep-alive), or ENDED (terminal)."
         },
         "activeSource": {
           "type": "string",
           "enum": ["NONE", "CAMERA", "SCREEN"],
-          "description": "Currently streaming media source on the sender device."
+          "description": "Currently streaming visual media source on the sender device."
         },
         "requestedSource": {
           "type": "string",
           "enum": ["CAMERA", "SCREEN"],
-          "description": "Preferred media source requested by the host viewer."
+          "description": "Preferred visual media source requested by the host viewer."
         },
         "cameraFacing": {
           "type": "string",
@@ -120,6 +128,10 @@
         "screenGranted": {
           "type": "boolean",
           "description": "Whether the sender device has granted Screen Capture permission."
+        },
+        "micGranted": {
+          "type": "boolean",
+          "description": "Whether the sender device has granted Microphone permission."
         },
         "qualityMode": {
           "type": "string",
@@ -151,6 +163,8 @@
         "mode",
         "allowCamera",
         "allowScreen",
+        "allowMic",
+        "coverPhotoBase64",
         "status",
         "activeSource",
         "requestedSource",
@@ -158,6 +172,7 @@
         "torchEnabled",
         "cameraGranted",
         "screenGranted",
+        "micGranted",
         "qualityMode",
         "frameCount",
         "createdAt",
@@ -166,7 +181,7 @@
     },
     "StreamFrame": {
       "title": "StreamFrame",
-      "description": "Latest compressed live JPEG frame pushed by the consenting sender device for real-time viewing.",
+      "description": "Latest compressed live JPEG frame and optional microphone audio chunk pushed by the consenting sender device.",
       "type": "object",
       "properties": {
         "hostUid": {
@@ -198,6 +213,10 @@
         "imageBase64": {
           "type": "string",
           "description": "Compressed Base64-encoded JPEG frame (capped at 350KB)."
+        },
+        "audioBase64": {
+          "type": "string",
+          "description": "Optional Base64-encoded 8kHz mono PCM audio chunk (capped at 64KB)."
         },
         "width": {
           "type": "integer",
@@ -234,11 +253,11 @@
     },
     "/stream_sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/StreamSession" },
-      "description": "Shareable live camera and screen streaming sessions keyed by high-entropy invite code."
+      "description": "Shareable live camera, screen, and microphone streaming sessions keyed by high-entropy invite code."
     },
     "/stream_sessions/{sessionId}/frames/{frameId}": {
       "schema": { "$ref": "#/entities/StreamFrame" },
-      "description": "Single overwritten live frame document (frameId = 'latest') relayed from sender to viewer."
+      "description": "Single overwritten live frame & audio document (frameId = 'latest') relayed from sender to viewer."
     }
   }
 }
