@@ -39,7 +39,7 @@
 
     html {
       scroll-behavior: smooth;
-      background: var(--black);
+      background: #000000;
       color: var(--platinum);
       font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-font-smoothing: antialiased;
@@ -47,23 +47,22 @@
     }
 
     body {
-      background: var(--black);
+      background: linear-gradient(180deg, #090c12 0%, #030508 38%, #000000 100%);
       overflow-x: hidden;
       min-height: 100vh;
     }
 
-    /* Minimal Top-Left Brand Mark ONLY (no upper header bar) */
+    /* Minimal Top-Left Brand Mark ONLY (fixed above everything, no upper header bar) */
     .corner-brand {
       position: fixed;
-      top: 26px;
-      left: 30px;
-      z-index: 50;
+      top: 24px;
+      left: 28px;
+      z-index: 60;
       display: inline-flex;
       align-items: center;
       gap: 9px;
       text-decoration: none;
       color: var(--white);
-      mix-blend-mode: difference;
     }
 
     .corner-brand-dot {
@@ -71,12 +70,12 @@
       height: 6px;
       border-radius: 50%;
       background: var(--neon-green);
-      box-shadow: 0 0 10px var(--neon-green);
+      box-shadow: 0 0 12px var(--neon-green);
     }
 
     .corner-brand-text {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
       letter-spacing: 0.14em;
       color: var(--white);
@@ -86,7 +85,6 @@
     main {
       position: relative;
       z-index: 2;
-      background: var(--black);
     }
 
     /* Smart /join/:code Deep Link Banner */
@@ -156,35 +154,58 @@
     }
 
     /* ============================================================
-       HERO — FULL PURE BLACK (#000000) · GIANT SPY + BIGGER ENTITY
+       HERO — FIXED OBSIDIAN-BLACK GRADIENT · COMPACT SPY + ENTITY
        ============================================================ */
-    .hero {
-      position: relative;
-      min-height: 100vh;
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 64px 24px 72px;
+    .hero-fixed-layer {
+      position: fixed;
+      inset: 0;
+      height: 100svh;
+      z-index: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
-      background: var(--black);
+      padding: 40px 24px 36px;
+      background:
+        radial-gradient(ellipse 68% 54% at 50% 42%, rgba(30, 44, 68, 0.36) 0%, rgba(12, 24, 30, 0.24) 38%, rgba(3, 5, 9, 0.84) 72%, #000000 100%),
+        radial-gradient(circle at 50% 60%, rgba(18, 227, 125, 0.085) 0%, rgba(59, 140, 255, 0.055) 28%, transparent 58%),
+        linear-gradient(180deg, #0b0f17 0%, #05070c 44%, #000000 100%);
+      transition: opacity 0.15s linear;
+      will-change: opacity, transform;
+    }
+
+    /* Subtle dark atmospheric sheen on top of the black gradient */
+    .hero-fixed-layer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse 90% 40% at 50% 0%, rgba(255, 255, 255, 0.04) 0%, transparent 65%);
+      pointer-events: none;
+    }
+
+    .hero-spacer {
+      height: 100svh;
+      width: 100%;
+      pointer-events: none;
+      position: relative;
+      z-index: 0;
     }
 
     .spy-stage {
       position: relative;
       width: 100%;
-      max-width: 920px;
-      height: clamp(390px, 56vw, 595px);
+      max-width: 760px;
+      height: clamp(300px, 43vw, 445px);
       display: flex;
       align-items: center;
       justify-content: center;
-      margin: 0 auto 8px;
+      margin: 0 auto 22px;
       user-select: none;
+      z-index: 2;
     }
 
-    /* Massive Manrope Thin "SPY" Display Heading (Layer 1 — Behind Entity) */
+    /* Slightly Smaller Manrope Thin "SPY" Display Heading (Layer 1 — Behind Entity) */
     .spy-word {
       position: absolute;
       top: 0;
@@ -192,15 +213,15 @@
       transform: translateX(-50%);
       font-family: 'Manrope', sans-serif;
       font-weight: 200;
-      font-size: clamp(7.8rem, 25vw, 19rem);
+      font-size: clamp(6.2rem, 19.5vw, 14.4rem);
       line-height: 0.86;
       letter-spacing: 0.14em;
       padding-left: 0.14em;
       background: linear-gradient(
         180deg,
         #ffffff 0%,
-        rgba(235, 238, 244, 0.88) 54%,
-        rgba(120, 126, 138, 0.22) 100%
+        rgba(232, 238, 248, 0.90) 52%,
+        rgba(120, 134, 156, 0.22) 100%
       );
       -webkit-background-clip: text;
       background-clip: text;
@@ -218,22 +239,22 @@
       transform: translateX(-50%);
       font-family: 'Manrope', sans-serif;
       font-weight: 200;
-      font-size: clamp(7.8rem, 25vw, 19rem);
+      font-size: clamp(6.2rem, 19.5vw, 14.4rem);
       line-height: 0.86;
       letter-spacing: 0.14em;
       padding-left: 0.14em;
       color: transparent;
-      -webkit-text-stroke: 1px rgba(255, 255, 255, 0.10);
+      -webkit-text-stroke: 1px rgba(255, 255, 255, 0.09);
       z-index: 4;
       white-space: nowrap;
       pointer-events: none;
     }
 
-    /* Centered Circle-Free Suited Entity — Larger, overlapping bottom ~30% of SPY */
+    /* Centered Circle-Free Suited Entity — Refined compact scale overlapping ~30% of SPY */
     .spy-emblem-wrap {
       position: absolute;
-      bottom: clamp(4px, 1.5vw, 18px);
-      width: clamp(280px, 37vw, 448px);
+      bottom: clamp(2px, 1vw, 12px);
+      width: clamp(216px, 28vw, 338px);
       z-index: 3;
       display: grid;
       place-items: center;
@@ -241,48 +262,65 @@
       will-change: transform;
     }
 
+    /* Soft dark radial feather so the circle-free emblem melts into the obsidian gradient */
+    .spy-emblem-wrap::before {
+      content: "";
+      position: absolute;
+      inset: -14%;
+      background: radial-gradient(circle at 50% 52%, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.25) 48%, transparent 72%);
+      z-index: -1;
+      pointer-events: none;
+    }
+
     .spy-emblem-img {
       width: 100%;
       height: auto;
       display: block;
       object-fit: contain;
-      filter: drop-shadow(0 28px 46px rgba(0, 0, 0, 0.95));
-    }
-
-    .hero-sub {
-      font-family: 'Manrope', sans-serif;
-      font-weight: 300;
-      font-size: clamp(0.96rem, 1.65vw, 1.12rem);
-      color: var(--silver);
-      max-width: 540px;
-      line-height: 1.65;
-      margin-bottom: 28px;
-    }
-
-    .hero-sub strong {
-      color: var(--white);
-      font-weight: 500;
+      filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.92));
     }
 
     .hero-actions {
+      position: relative;
+      z-index: 5;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
       gap: 12px;
-      margin-bottom: 34px;
+      margin-bottom: 18px;
+    }
+
+    .hero-scroll-cue {
+      position: relative;
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.36);
+      text-decoration: none;
+      margin-top: 6px;
+      transition: color 0.2s ease;
+    }
+
+    .hero-scroll-cue:hover {
+      color: rgba(255, 255, 255, 0.72);
     }
 
     .btn-primary {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      height: 52px;
-      padding: 0 28px;
+      height: 48px;
+      padding: 0 26px;
       border-radius: 999px;
       background: var(--white);
       color: var(--black);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       letter-spacing: 0.01em;
       text-decoration: none;
@@ -298,22 +336,61 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      height: 52px;
-      padding: 0 24px;
+      height: 48px;
+      padding: 0 22px;
       border-radius: 999px;
-      background: transparent;
+      background: rgba(255, 255, 255, 0.03);
       border: 1px solid var(--hairline-strong);
       color: var(--platinum);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 400;
       text-decoration: none;
+      backdrop-filter: blur(8px);
       transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
     }
 
     .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.06);
-      border-color: rgba(255, 255, 255, 0.34);
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.36);
       transform: translateY(-2px);
+    }
+
+    /* ============================================================
+       LOWER CURTAIN — GLIDES OVER FIXED HERO WITH OBSIDIAN GRADIENT
+       ============================================================ */
+    .lower-curtain {
+      position: relative;
+      z-index: 10;
+      background:
+        radial-gradient(ellipse 80% 320px at 50% 0%, rgba(28, 42, 64, 0.28) 0%, transparent 72%),
+        linear-gradient(180deg, #070a10 0%, #030508 18%, #000000 52%, #05080e 86%, #000000 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 -40px 90px rgba(0, 0, 0, 0.92);
+    }
+
+    .lower-intro {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 72px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 22px;
+    }
+
+    .lower-lead {
+      font-family: 'Manrope', sans-serif;
+      font-weight: 300;
+      font-size: clamp(1.02rem, 1.8vw, 1.24rem);
+      color: var(--silver);
+      max-width: 640px;
+      line-height: 1.68;
+    }
+
+    .lower-lead strong {
+      color: var(--white);
+      font-weight: 500;
     }
 
     .telemetry-strip {
@@ -343,8 +420,7 @@
     .schematic-section {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 88px 24px 96px;
-      border-top: 1px solid var(--hairline);
+      padding: 64px 24px 96px;
     }
 
     .section-header {
@@ -800,10 +876,10 @@
         grid-template-columns: 1fr;
       }
       .spy-stage {
-        height: 360px;
+        height: 290px;
       }
-      .hero {
-        padding-top: 72px;
+      .hero-fixed-layer {
+        padding: 56px 18px 28px;
       }
       .deploy-card {
         padding: 32px 22px;
@@ -817,13 +893,16 @@
   </style>
 </head>
 <body>
-  <!-- Top-Left Minimal 22ndxai Mark (No upper header bar) -->
+  <!-- Top-Left Minimal 22ndxai Mark (Fixed above everything, no upper header bar) -->
   <a class="corner-brand" href="#" aria-label="22ndxai home">
     <span class="corner-brand-dot" aria-hidden="true"></span>
     <span class="corner-brand-text">22ndxai</span>
   </a>
 
-  <main>
+  <!-- ============================================================
+       FIXED HERO LAYER — COMPACT SPY + CIRCLE-FREE ENTITY + BLACK GRADIENT
+       ============================================================ -->
+  <section class="hero-fixed-layer" id="heroFixed">
     <!-- Smart /join/:code Deep Link Banner -->
     <div id="inviteBanner" class="invite-banner" role="region" aria-label="Incoming live link">
       <div class="invite-meta">
@@ -836,50 +915,59 @@
       </div>
     </div>
 
-    <!-- ============================================================
-         FULL PURE-BLACK HERO · GIANT MANROPE THIN "SPY" + ENTITY
-         ============================================================ -->
-    <section class="hero">
-      <div class="spy-stage" id="spyStage">
-        <h1 class="spy-word">SPY</h1>
+    <div class="spy-stage" id="spyStage">
+      <h1 class="spy-word">SPY</h1>
 
-        <!-- Bigger Circle-Free Suited Entity overlapping ~30% of SPY -->
-        <div class="spy-emblem-wrap" id="spyEmblem">
-          <img
-            src="/assets/spy-emblem.png"
-            alt="Suited silhouette emblem"
-            class="spy-emblem-img"
-          />
-        </div>
-
-        <span class="spy-word-echo" aria-hidden="true">SPY</span>
+      <!-- Refined Circle-Free Suited Entity overlapping ~30% of SPY (cache-busted) -->
+      <div class="spy-emblem-wrap" id="spyEmblem">
+        <img
+          src="/assets/spy-emblem.png?v=3"
+          alt="Suited silhouette emblem"
+          class="spy-emblem-img"
+        />
       </div>
 
-      <p class="hero-sub">
+      <span class="spy-word-echo" aria-hidden="true">SPY</span>
+    </div>
+
+    <div class="hero-actions">
+      <a class="btn-primary" href="#download">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>Download Android APK</span>
+      </a>
+      <a class="btn-secondary" href="#topology">
+        <span>View Live Schematic</span>
+      </a>
+    </div>
+
+    <a class="hero-scroll-cue" href="#overview" aria-label="Scroll to overview">
+      <span>Scroll</span>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="6 9 12 15 18 9" />
+      </svg>
+    </a>
+  </section>
+
+  <!-- Viewport Spacer so the Lower Curtain glides smoothly over the Fixed Hero -->
+  <div class="hero-spacer" aria-hidden="true"></div>
+
+  <main class="lower-curtain" id="overview">
+    <!-- Moved Hero Summary Copy + Telemetry Strip cleanly into the Lower Section -->
+    <div class="lower-intro reveal">
+      <p class="lower-lead">
         Link <strong>many Android mobiles</strong> to one primary screen. Video pauses cleanly into standby when you close the app, wakes the instant you open it, and toggles on or off remotely anytime.
       </p>
-
-      <div class="hero-actions">
-        <a class="btn-primary" href="#download">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
-          <span>Download Android APK</span>
-        </a>
-        <a class="btn-secondary" href="#topology">
-          <span>View Live Schematic</span>
-        </a>
-      </div>
-
       <div class="telemetry-strip">
         <span><i class="dot-green"></i> Multi-Mobile Grid</span>
         <span><i class="dot-white"></i> Standby Signal Keep-Alive</span>
         <span><i class="dot-green"></i> Remote Wake / Off</span>
-        <span><i class="dot-white"></i> Zero Floating Widgets</span>
+        <span><i class="dot-white"></i> Cover Photo + Live Mic</span>
       </div>
-    </section>
+    </div>
 
     <!-- ============================================================
          LOWER SECTION 1: ONE-PHONE-TO-MANY-PHONES SCHEMATIC STRINGS
@@ -1356,14 +1444,27 @@
         </div>
       </div>
     </section>
+    <footer>
+      <span class="footer-mono">22ndxai · LENSLINK SPY OPTICS</span>
+      <span>Multi-mobile live links · Standby keep-alive · Zero floating widgets</span>
+    </footer>
   </main>
 
-  <footer>
-    <span class="footer-mono">22ndxai · LENSLINK SPY OPTICS</span>
-    <span>Multi-mobile live links · Standby keep-alive · Zero floating widgets</span>
-  </footer>
-
   <script>
+    // 0. Fixed hero subtle depth fade as lower obsidian curtain glides over it
+    const heroFixed = document.getElementById('heroFixed');
+    if (heroFixed) {
+      const updateHeroScroll = () => {
+        const vh = window.innerHeight || 800;
+        const progress = Math.min(Math.max(window.scrollY / (vh * 0.85), 0), 1);
+        heroFixed.style.opacity = String(1 - progress * 0.75);
+        heroFixed.style.transform = `scale(${1 - progress * 0.045})`;
+        heroFixed.style.pointerEvents = progress > 0.55 ? 'none' : 'auto';
+      };
+      window.addEventListener('scroll', updateHeroScroll, { passive: true });
+      updateHeroScroll();
+    }
+
     // 1. Subtle interactive parallax on the centered circle-free SPY entity
     const stage = document.getElementById('spyStage');
     const emblem = document.getElementById('spyEmblem');
@@ -1373,7 +1474,7 @@
         const dx = (e.clientX - rect.left) / rect.width - 0.5;
         const dy = (e.clientY - rect.top) / rect.height - 0.5;
         emblem.style.animation = 'none';
-        emblem.style.transform = `translate3d(${dx * 16}px, ${dy * 10}px, 0)`;
+        emblem.style.transform = `translate3d(${dx * 14}px, ${dy * 9}px, 0)`;
       });
       stage.addEventListener('mouseleave', () => {
         emblem.style.transform = '';
