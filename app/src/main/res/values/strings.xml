@@ -1,0 +1,54 @@
+<resources>
+    <string name="app_name">LensLink</string>
+
+    <!-- Auth -->
+    <string name="auth_headline">Instant Camera &amp; Screen Links</string>
+    <string name="auth_subtitle">Create a secure link to view a friend\'s live camera or screen for fun, or turn a spare phone into a live CCTV monitor.</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_privacy_note">Every live stream requires explicit link acceptance and permission on the sharing device.</string>
+
+    <!-- Navigation -->
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_join">Join Link</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">Live Monitor</string>
+    <string name="dashboard_new_link">New Link</string>
+    <string name="dashboard_empty_title">No Active Camera Links Yet</string>
+    <string name="dashboard_empty_body">Create a shareable link to watch a friend\'s camera or screen in real time, or pair an old phone as your private CCTV camera.</string>
+    <string name="dashboard_create_first">Create Your First Link</string>
+
+    <!-- Create Link -->
+    <string name="create_link_title">Create Shareable Link</string>
+    <string name="create_link_name_label">Feed Name</string>
+    <string name="create_link_name_placeholder">e.g. Living Room CCTV or Weekend Cam</string>
+    <string name="create_link_mode_cctv">CCTV Monitor</string>
+    <string name="create_link_mode_friend">Friend Fun Share</string>
+    <string name="create_link_allow_camera">Camera Feed</string>
+    <string name="create_link_allow_screen">Screen Share</string>
+    <string name="create_link_submit">Generate Link</string>
+
+    <!-- Viewer -->
+    <string name="viewer_share_link">Share Link</string>
+    <string name="viewer_copy_link">Copy Link</string>
+    <string name="viewer_turn_off">Turn Off Stream</string>
+    <string name="viewer_pause">Pause</string>
+    <string name="viewer_resume">Resume</string>
+    <string name="viewer_flip_camera">Flip Lens</string>
+    <string name="viewer_torch">Torch</string>
+
+    <!-- Join & Broadcast -->
+    <string name="join_title">Join &amp; Share</string>
+    <string name="join_subtitle">Paste an invite link or enter the code from your primary device or friend.</string>
+    <string name="join_input_label">Invite Link or Code</string>
+    <string name="join_input_placeholder">lenslink://join/LL... or LL8K4M9P2Q</string>
+    <string name="join_lookup_button">Open Invite</string>
+    <string name="join_accept_start">Accept &amp; Start Sharing</string>
+    <string name="broadcast_stop">Stop Sharing</string>
+    <string name="broadcast_cctv_dim">CCTV Battery Dim</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Preferences</string>
+    <string name="settings_sign_out">Sign Out</string>
+</resources>

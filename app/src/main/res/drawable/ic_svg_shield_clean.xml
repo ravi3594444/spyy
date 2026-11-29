@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="36"
+    android:viewportHeight="36">
+    <!-- Soft neon-green/blue subtle backdrop -->
+    <path
+        android:fillColor="#E5FBF0"
+        android:pathData="M18,2 A16,16 0 1,1 17.99,2 Z" />
+    <!-- Crisp shield body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18,8 L26,11.2 L26,18.2 C26,23.2 22.6,26.8 18,28.5 C13.4,26.8 10,23.2 10,18.2 L10,11.2 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#0D131C"
+        android:strokeLineJoin="round" />
+    <!-- Clean power-off arc inside shield -->
+    <path
+        android:pathData="M15.2,15.3 A4.2,4.2 0 1,0 20.8,15.3"
+        android:strokeWidth="1.7"
+        android:strokeColor="#1F8BFF"
+        android:strokeLineCap="round" />
+    <!-- Power vertical stem -->
+    <path
+        android:pathData="M18,13 L18,17.2"
+        android:strokeWidth="1.8"
+        android:strokeColor="#12D87A"
+        android:strokeLineCap="round" />
+</vector>

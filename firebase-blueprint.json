@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Private user streaming and CCTV monitoring preferences scoped to the signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Friendly host/device display name shown on invite screens (1-60 chars)."
+        },
+        "defaultQuality": {
+          "type": "string",
+          "enum": ["SAVER", "BALANCED", "SMOOTH"],
+          "description": "Default streaming cadence preset."
+        },
+        "cctvDimEnabled": {
+          "type": "boolean",
+          "description": "Whether CCTV broadcaster defaults to low-brightness power-saving screen."
+        },
+        "keepAwakeEnabled": {
+          "type": "boolean",
+          "description": "Whether to keep screen awake while monitoring or broadcasting."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences were created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences were last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "defaultQuality",
+        "cctvDimEnabled",
+        "keepAwakeEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StreamSession": {
+      "title": "StreamSession",
+      "description": "A shareable live camera or screen streaming session linking a host viewer and a consenting sender device.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the primary viewer who created the invite link."
+        },
+        "hostDisplayName": {
+          "type": "string",
+          "description": "Short display label for the host shown to the recipient before accepting."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the device broadcasting camera/screen (empty while WAITING)."
+        },
+        "senderDeviceName": {
+          "type": "string",
+          "description": "Friendly name of the broadcasting phone or friend's device."
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Bounded list (1-2 UIDs) of host and sender UIDs for scoped list queries."
+        },
+        "title": {
+          "type": "string",
+          "description": "Session or camera label (e.g., Front Door CCTV or Weekend Hangout)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["CCTV", "FRIEND_FUN"],
+          "description": "Usage preset for the session."
+        },
+        "allowCamera": {
+          "type": "boolean",
+          "description": "Whether the link requests camera streaming."
+        },
+        "allowScreen": {
+          "type": "boolean",
+          "description": "Whether the link requests screen sharing."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "LIVE", "PAUSED", "ENDED"],
+          "description": "Lifecycle status of the live link session."
+        },
+        "activeSource": {
+          "type": "string",
+          "enum": ["NONE", "CAMERA", "SCREEN"],
+          "description": "Currently streaming media source on the sender device."
+        },
+        "requestedSource": {
+          "type": "string",
+          "enum": ["CAMERA", "SCREEN"],
+          "description": "Preferred media source requested by the host viewer."
+        },
+        "cameraFacing": {
+          "type": "string",
+          "enum": ["BACK", "FRONT"],
+          "description": "Active or requested camera lens direction."
+        },
+        "torchEnabled": {
+          "type": "boolean",
+          "description": "Whether the remote camera flashlight/torch is enabled."
+        },
+        "cameraGranted": {
+          "type": "boolean",
+          "description": "Whether the sender device has granted Camera permission."
+        },
+        "screenGranted": {
+          "type": "boolean",
+          "description": "Whether the sender device has granted Screen Capture permission."
+        },
+        "qualityMode": {
+          "type": "string",
+          "enum": ["SAVER", "BALANCED", "SMOOTH"],
+          "description": "Streaming frame rate and compression quality preset."
+        },
+        "frameCount": {
+          "type": "integer",
+          "description": "Total frames broadcast in this session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of link creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest status or control update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "hostUid",
+        "hostDisplayName",
+        "senderUid",
+        "senderDeviceName",
+        "participantUids",
+        "title",
+        "mode",
+        "allowCamera",
+        "allowScreen",
+        "status",
+        "activeSource",
+        "requestedSource",
+        "cameraFacing",
+        "torchEnabled",
+        "cameraGranted",
+        "screenGranted",
+        "qualityMode",
+        "frameCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StreamFrame": {
+      "title": "StreamFrame",
+      "description": "Latest compressed live JPEG frame pushed by the consenting sender device for real-time viewing.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "Denormalized host UID from parent StreamSession."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Denormalized sender UID from parent StreamSession."
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Denormalized participant UIDs (size 1-2) for zero-lookup rule evaluation."
+        },
+        "frameSeq": {
+          "type": "integer",
+          "description": "Monotonically increasing frame sequence number."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["CAMERA", "SCREEN"],
+          "description": "Media source of this frame."
+        },
+        "cameraFacing": {
+          "type": "string",
+          "enum": ["BACK", "FRONT"],
+          "description": "Camera lens used when sourceType is CAMERA."
+        },
+        "imageBase64": {
+          "type": "string",
+          "description": "Compressed Base64-encoded JPEG frame (capped at 350KB)."
+        },
+        "width": {
+          "type": "integer",
+          "description": "Frame width in pixels."
+        },
+        "height": {
+          "type": "integer",
+          "description": "Frame height in pixels."
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of frame relay (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "hostUid",
+        "senderUid",
+        "participantUids",
+        "frameSeq",
+        "sourceType",
+        "cameraFacing",
+        "imageBase64",
+        "width",
+        "height",
+        "capturedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user LensLink preferences isolated strictly to the signed-in user."
+    },
+    "/stream_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StreamSession" },
+      "description": "Shareable live camera and screen streaming sessions keyed by high-entropy invite code."
+    },
+    "/stream_sessions/{sessionId}/frames/{frameId}": {
+      "schema": { "$ref": "#/entities/StreamFrame" },
+      "description": "Single overwritten live frame document (frameId = 'latest') relayed from sender to viewer."
+    }
+  }
+}

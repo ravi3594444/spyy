@@ -1,0 +1,6 @@
+{
+  "name": "LensLink",
+  "description": "Create shareable camera and screen streaming links to view live feeds with friends or turn a spare phone into a live CCTV monitor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

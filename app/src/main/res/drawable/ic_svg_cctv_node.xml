@@ -1,0 +1,53 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="36"
+    android:viewportHeight="36">
+    <!-- Soft neon-green ambient circle -->
+    <path
+        android:fillColor="#E5FBF0"
+        android:pathData="M18,2 A16,16 0 1,1 17.99,2 Z" />
+    <!-- Camera lens barrel -->
+    <path
+        android:fillColor="#0D131C"
+        android:pathData="M18,9.5 A8.5,8.5 0 1,1 17.99,9.5 Z" />
+    <!-- Inner lens optic gradient ring -->
+    <path
+        android:pathData="M18,12.5 A5.5,5.5 0 1,1 17.99,12.5 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#12D87A" />
+    <!-- Deep glass core -->
+    <path
+        android:fillColor="#1F8BFF"
+        android:fillAlpha="0.35"
+        android:pathData="M18,14.8 A3.2,3.2 0 1,1 17.99,14.8 Z" />
+    <!-- Center pupil -->
+    <path
+        android:fillColor="#12D87A"
+        android:pathData="M18,16.4 A1.6,1.6 0 1,1 17.99,16.4 Z" />
+    <!-- Glass specular reflection -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.4,14.4 A1.1,1.1 0 1,1 20.39,14.4 Z" />
+    <!-- Corner studio viewfinder brackets -->
+    <path
+        android:pathData="M8.5,12 L8.5,9.5 Q8.5,8.5 9.5,8.5 L12,8.5"
+        android:strokeWidth="1.4"
+        android:strokeColor="#0BAE60"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M24,8.5 L26.5,8.5 Q27.5,8.5 27.5,9.5 L27.5,12"
+        android:strokeWidth="1.4"
+        android:strokeColor="#0BAE60"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M8.5,24 L8.5,26.5 Q8.5,27.5 9.5,27.5 L12,27.5"
+        android:strokeWidth="1.4"
+        android:strokeColor="#0BAE60"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M24,27.5 L26.5,27.5 Q27.5,27.5 27.5,26.5 L27.5,24"
+        android:strokeWidth="1.4"
+        android:strokeColor="#0BAE60"
+        android:strokeLineCap="round" />
+</vector>

@@ -1,0 +1,280 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidQuality(q) {
+      return q is string && q in ['SAVER', 'BALANCED', 'SMOOTH'];
+    }
+
+    function isValidParticipantList(listVal) {
+      return listVal is list &&
+             listVal.size() >= 1 &&
+             listVal.size() <= 2 &&
+             listVal[0] is string &&
+             listVal[0].size() >= 1 &&
+             listVal[0].size() <= 128 &&
+             (listVal.size() == 1 || (listVal[1] is string && listVal[1].size() >= 1 && listVal[1].size() <= 128));
+    }
+
+    // --- Entity Validation Blueprints ---
+
+    function isValidUserPreferences(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             isValidQuality(data.defaultQuality) &&
+             data.cctvDimEnabled is bool &&
+             data.keepAwakeEnabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStreamSession(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostDisplayName is string && data.hostDisplayName.size() >= 1 && data.hostDisplayName.size() <= 60 &&
+             data.senderUid is string && data.senderUid.size() <= 128 &&
+             data.senderDeviceName is string && data.senderDeviceName.size() <= 60 &&
+             isValidParticipantList(data.participantUids) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.mode is string && data.mode in ['CCTV', 'FRIEND_FUN'] &&
+             data.allowCamera is bool &&
+             data.allowScreen is bool &&
+             (data.allowCamera || data.allowScreen) &&
+             data.status is string && data.status in ['WAITING', 'LIVE', 'PAUSED', 'ENDED'] &&
+             data.activeSource is string && data.activeSource in ['NONE', 'CAMERA', 'SCREEN'] &&
+             data.requestedSource is string && data.requestedSource in ['CAMERA', 'SCREEN'] &&
+             data.cameraFacing is string && data.cameraFacing in ['BACK', 'FRONT'] &&
+             data.torchEnabled is bool &&
+             data.cameraGranted is bool &&
+             data.screenGranted is bool &&
+             isValidQuality(data.qualityMode) &&
+             data.frameCount is int && data.frameCount >= 0 && data.frameCount <= 10000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStreamFrame(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             isValidParticipantList(data.participantUids) &&
+             data.frameSeq is int && data.frameSeq >= 1 && data.frameSeq <= 10000000 &&
+             data.sourceType is string && data.sourceType in ['CAMERA', 'SCREEN'] &&
+             data.cameraFacing is string && data.cameraFacing in ['BACK', 'FRONT'] &&
+             data.imageBase64 is string && data.imageBase64.size() >= 1 && data.imageBase64.size() <= 350000 &&
+             data.width is int && data.width >= 16 && data.width <= 1920 &&
+             data.height is int && data.height >= 16 && data.height <= 1920 &&
+             data.capturedAt is timestamp && data.capturedAt <= request.time;
+    }
+
+    // --- Collection 1: User Preferences ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'defaultQuality',
+                         'cctvDimEnabled', 'keepAwakeEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'defaultQuality',
+                         'cctvDimEnabled', 'keepAwakeEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserPreferences(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserPreferences(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'defaultQuality', 'cctvDimEnabled', 'keepAwakeEnabled', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- Collection 2: Stream Sessions ---
+    match /stream_sessions/{sessionId} {
+      // List strictly restricted to sessions where the caller is a participant
+      allow list: if isSignedIn() && request.auth.uid in existing().participantUids;
+
+      // Single-doc get: participants always allowed; unclaimed WAITING invites allowed by exact secret code
+      allow get: if isSignedIn() &&
+                    isValidId(sessionId) &&
+                    (
+                      resource == null ||
+                      request.auth.uid in existing().participantUids ||
+                      (existing().status == 'WAITING' && existing().senderUid == '')
+                    );
+
+      allow create: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       sessionId.size() >= 8 && sessionId.size() <= 32 &&
+                       incoming().keys().hasAll([
+                         'hostUid', 'hostDisplayName', 'senderUid', 'senderDeviceName',
+                         'participantUids', 'title', 'mode', 'allowCamera', 'allowScreen',
+                         'status', 'activeSource', 'requestedSource', 'cameraFacing',
+                         'torchEnabled', 'cameraGranted', 'screenGranted', 'qualityMode',
+                         'frameCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostUid', 'hostDisplayName', 'senderUid', 'senderDeviceName',
+                         'participantUids', 'title', 'mode', 'allowCamera', 'allowScreen',
+                         'status', 'activeSource', 'requestedSource', 'cameraFacing',
+                         'torchEnabled', 'cameraGranted', 'screenGranted', 'qualityMode',
+                         'frameCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidStreamSession(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().senderUid == '' &&
+                       incoming().senderDeviceName == '' &&
+                       incoming().participantUids == [request.auth.uid] &&
+                       incoming().status == 'WAITING' &&
+                       incoming().activeSource == 'NONE' &&
+                       incoming().frameCount == 0;
+
+      // Action-based update pattern with validation blueprint & terminal state lock (ENDED is immutable)
+      allow update: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       isValidStreamSession(incoming()) &&
+                       existing().status != 'ENDED' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().hostDisplayName == existing().hostDisplayName &&
+                       incoming().mode == existing().mode &&
+                       incoming().allowCamera == existing().allowCamera &&
+                       incoming().allowScreen == existing().allowScreen &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Accept / Join Invite (supports both different friend account & same-account 2nd phone CCTV)
+                         (
+                           existing().status == 'WAITING' &&
+                           existing().senderUid == '' &&
+                           incoming().senderUid == request.auth.uid &&
+                           (
+                             (request.auth.uid == existing().hostUid && incoming().participantUids == [existing().hostUid]) ||
+                             (request.auth.uid != existing().hostUid && incoming().participantUids == [existing().hostUid, request.auth.uid])
+                           ) &&
+                           incoming().status in ['LIVE', 'PAUSED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'senderUid', 'senderDeviceName', 'participantUids', 'status',
+                             'activeSource', 'cameraGranted', 'screenGranted', 'cameraFacing', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Host Remote Controls (flip camera, toggle torch, switch source, pause/resume, rename)
+                         (
+                           existing().hostUid == request.auth.uid &&
+                           incoming().senderUid == existing().senderUid &&
+                           incoming().participantUids == existing().participantUids &&
+                           incoming().status in ['WAITING', 'LIVE', 'PAUSED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'cameraFacing', 'torchEnabled', 'requestedSource',
+                             'qualityMode', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Sender Live Broadcast State & Telemetry Update
+                         (
+                           existing().senderUid == request.auth.uid &&
+                           incoming().senderUid == existing().senderUid &&
+                           incoming().participantUids == existing().participantUids &&
+                           incoming().status in ['LIVE', 'PAUSED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'activeSource', 'cameraFacing', 'torchEnabled',
+                             'cameraGranted', 'screenGranted', 'senderDeviceName', 'frameCount', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 4: End Session (Terminal State by either Host or Sender)
+                         (
+                           (existing().hostUid == request.auth.uid || existing().senderUid == request.auth.uid) &&
+                           incoming().senderUid == existing().senderUid &&
+                           incoming().participantUids == existing().participantUids &&
+                           incoming().status == 'ENDED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'activeSource', 'torchEnabled', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(sessionId) && existing().hostUid == request.auth.uid;
+
+      // --- Collection 3: Live Frame Relay Subcollection ---
+      match /frames/{frameId} {
+        allow list: if false;
+
+        allow get: if isSignedIn() &&
+                      isValidId(sessionId) &&
+                      isValidId(frameId) &&
+                      (
+                        (resource != null && request.auth.uid in existing().participantUids) ||
+                        (
+                          resource == null &&
+                          exists(/databases/$(database)/documents/stream_sessions/$(sessionId)) &&
+                          request.auth.uid in get(/databases/$(database)/documents/stream_sessions/$(sessionId)).data.participantUids
+                        )
+                      );
+
+        allow create: if isSignedIn() &&
+                         isValidId(sessionId) &&
+                         frameId == 'latest' &&
+                         incoming().keys().hasAll([
+                           'hostUid', 'senderUid', 'participantUids', 'frameSeq',
+                           'sourceType', 'cameraFacing', 'imageBase64', 'width', 'height', 'capturedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'hostUid', 'senderUid', 'participantUids', 'frameSeq',
+                           'sourceType', 'cameraFacing', 'imageBase64', 'width', 'height', 'capturedAt'
+                         ]) &&
+                         isValidStreamFrame(incoming()) &&
+                         incoming().senderUid == request.auth.uid &&
+                         exists(/databases/$(database)/documents/stream_sessions/$(sessionId)) &&
+                         get(/databases/$(database)/documents/stream_sessions/$(sessionId)).data.senderUid == request.auth.uid &&
+                         get(/databases/$(database)/documents/stream_sessions/$(sessionId)).data.status != 'ENDED' &&
+                         incoming().hostUid == get(/databases/$(database)/documents/stream_sessions/$(sessionId)).data.hostUid &&
+                         incoming().participantUids == get(/databases/$(database)/documents/stream_sessions/$(sessionId)).data.participantUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(sessionId) &&
+                         frameId == 'latest' &&
+                         isValidStreamFrame(incoming()) &&
+                         existing().senderUid == request.auth.uid &&
+                         incoming().hostUid == existing().hostUid &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().participantUids == existing().participantUids &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'frameSeq', 'sourceType', 'cameraFacing', 'imageBase64',
+                           'width', 'height', 'capturedAt'
+                         ]);
+
+        allow delete: if isSignedIn() &&
+                         isValidId(sessionId) &&
+                         isValidId(frameId) &&
+                         (existing().hostUid == request.auth.uid || existing().senderUid == request.auth.uid);
+      }
+    }
+  }
+}
