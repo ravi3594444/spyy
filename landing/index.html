@@ -213,7 +213,7 @@
       transform: translateX(-50%);
       font-family: 'Manrope', sans-serif;
       font-weight: 200;
-      font-size: clamp(6.2rem, 19.5vw, 14.4rem);
+      font-size: clamp(4.8rem, 20.5vw, 14.4rem);
       line-height: 0.86;
       letter-spacing: 0.14em;
       padding-left: 0.14em;
@@ -239,7 +239,7 @@
       transform: translateX(-50%);
       font-family: 'Manrope', sans-serif;
       font-weight: 200;
-      font-size: clamp(6.2rem, 19.5vw, 14.4rem);
+      font-size: clamp(4.8rem, 20.5vw, 14.4rem);
       line-height: 0.86;
       letter-spacing: 0.14em;
       padding-left: 0.14em;
@@ -254,7 +254,7 @@
     .spy-emblem-wrap {
       position: absolute;
       bottom: clamp(2px, 1vw, 12px);
-      width: clamp(216px, 28vw, 338px);
+      width: clamp(188px, 30vw, 338px);
       z-index: 3;
       display: grid;
       place-items: center;
@@ -867,6 +867,49 @@
       }
     }
 
+    .mobile-swipe-hint {
+      display: none;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 760px) {
+      .schematic-board {
+        padding: 20px 14px 24px;
+      }
+      .schematic-svg-wrap {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 8px;
+      }
+      .schematic-svg {
+        min-width: 760px;
+      }
+      .mobile-swipe-hint {
+        display: block;
+      }
+      .schematic-toolbar {
+        padding: 12px 14px;
+      }
+      .toolbar-left {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .toolbar-actions {
+        width: 100%;
+      }
+      .sch-toggle-btn {
+        flex: 1;
+        text-align: center;
+        padding: 10px 10px;
+      }
+    }
+
     @media (max-width: 640px) {
       .corner-brand {
         top: 18px;
@@ -876,13 +919,38 @@
         grid-template-columns: 1fr;
       }
       .spy-stage {
-        height: 290px;
+        height: 265px;
+        margin-bottom: 18px;
+      }
+      .spy-emblem-wrap {
+        width: 196px;
       }
       .hero-fixed-layer {
         padding: 56px 18px 28px;
       }
+      .hero-actions {
+        width: 100%;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .hero-actions .btn-primary,
+      .hero-actions .btn-secondary {
+        width: 100%;
+        max-width: 300px;
+        justify-content: center;
+      }
+      .lower-intro {
+        padding: 52px 18px 14px;
+      }
+      .schematic-section,
+      .caps-section {
+        padding: 48px 18px 64px;
+      }
+      .deploy-band {
+        padding: 0 18px 56px;
+      }
       .deploy-card {
-        padding: 32px 22px;
+        padding: 28px 20px;
       }
       .invite-banner {
         flex-direction: column;
@@ -1000,6 +1068,7 @@
 
       <!-- Full-Black Schematic Canvas -->
       <div class="schematic-board">
+        <div class="mobile-swipe-hint">← Swipe horizontally to inspect all 6 linked phones →</div>
         <div class="schematic-svg-wrap">
           <svg
             id="topologySvg"
