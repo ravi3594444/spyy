@@ -101,7 +101,7 @@ jobs:
             Automated Android APK build from commit `${{ github.sha }}`.
 
             Direct download URL:
-            `https://github.com/ravi359444/spyy/releases/latest/download/LensLink.apk`
+            `https://github.com/ravi3594444/spyy/releases/latest/download/LensLink.apk`
           files: LensLink.apk
           make_latest: true
           fail_on_unmatched_files: true
