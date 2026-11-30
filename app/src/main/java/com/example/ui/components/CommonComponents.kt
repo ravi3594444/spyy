@@ -46,6 +46,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.CameraFront
+import androidx.compose.material.icons.rounded.CameraRear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Mic
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CameraFacing
 import com.example.data.InviteLinkHelper
 import com.example.data.QualityMode
 import com.example.data.SessionMode
@@ -521,6 +524,7 @@ fun CreateLinkBottomSheet(
         allowCamera: Boolean,
         allowScreen: Boolean,
         allowMic: Boolean,
+        cameraFacing: CameraFacing,
         coverPhotoBase64: String,
         qualityMode: QualityMode,
     ) -> Unit,
@@ -533,6 +537,7 @@ fun CreateLinkBottomSheet(
     var allowCamera by remember { mutableStateOf(true) }
     var allowScreen by remember(initialMode) { mutableStateOf(initialMode == SessionMode.FRIEND_FUN) }
     var allowMic by remember { mutableStateOf(true) }
+    var cameraFacing by remember { mutableStateOf(CameraFacing.BACK) }
     var selectedQuality by remember(defaultQuality) { mutableStateOf(defaultQuality) }
     var coverPhotoBase64 by remember { mutableStateOf("") }
     var coverPhotoPreview by remember { mutableStateOf<Bitmap?>(null) }
@@ -768,6 +773,37 @@ fun CreateLinkBottomSheet(
                 )
             }
 
+            // Default Camera Lens Selector (Back vs Front) when Camera is enabled
+            AnimatedVisibility(visible = allowCamera) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModePillOption(
+                        icon = Icons.Rounded.CameraRear,
+                        title = "Back Cam",
+                        selected = cameraFacing == CameraFacing.BACK,
+                        accent = SoftNeonGreenDeep,
+                        accentBg = SoftNeonGreenTint,
+                        onClick = { cameraFacing = CameraFacing.BACK },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("camera_lens_back"),
+                    )
+                    ModePillOption(
+                        icon = Icons.Rounded.CameraFront,
+                        title = "Front Cam",
+                        selected = cameraFacing == CameraFacing.FRONT,
+                        accent = SoftNeonBlue,
+                        accentBg = SoftNeonBlueTint,
+                        onClick = { cameraFacing = CameraFacing.FRONT },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("camera_lens_front"),
+                    )
+                }
+            }
+
             // Quality Preset Segmented Selector
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -816,6 +852,7 @@ fun CreateLinkBottomSheet(
                         allowCamera,
                         allowScreen,
                         allowMic,
+                        cameraFacing,
                         coverPhotoBase64,
                         selectedQuality,
                     )

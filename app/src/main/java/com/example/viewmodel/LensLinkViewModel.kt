@@ -318,6 +318,7 @@ class LensLinkViewModel(
         allowCamera: Boolean,
         allowScreen: Boolean,
         allowMic: Boolean,
+        cameraFacing: CameraFacing,
         coverPhotoBase64: String,
         qualityMode: QualityMode?,
         onCreated: (StreamSession) -> Unit,
@@ -337,6 +338,7 @@ class LensLinkViewModel(
                 allowCamera = allowCamera,
                 allowScreen = allowScreen,
                 allowMic = allowMic,
+                cameraFacing = cameraFacing,
                 coverPhotoBase64 = coverPhotoBase64,
                 qualityMode = qualityMode ?: prefs.qualityEnum,
             )

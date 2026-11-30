@@ -196,6 +196,7 @@ class LensLinkRepository(
         allowCamera: Boolean,
         allowScreen: Boolean,
         allowMic: Boolean,
+        cameraFacing: CameraFacing = CameraFacing.BACK,
         coverPhotoBase64: String,
         qualityMode: QualityMode,
     ): Result<StreamSession> {
@@ -226,7 +227,7 @@ class LensLinkRepository(
                 "status" to SessionStatus.WAITING.name,
                 "activeSource" to StreamSource.NONE.name,
                 "requestedSource" to requestedSource.name,
-                "cameraFacing" to CameraFacing.BACK.name,
+                "cameraFacing" to cameraFacing.name,
                 "torchEnabled" to false,
                 "cameraGranted" to false,
                 "screenGranted" to false,
@@ -252,7 +253,7 @@ class LensLinkRepository(
                     status = SessionStatus.WAITING.name,
                     activeSource = StreamSource.NONE.name,
                     requestedSource = requestedSource.name,
-                    cameraFacing = CameraFacing.BACK.name,
+                    cameraFacing = cameraFacing.name,
                     qualityMode = qualityMode.name,
                 )
             )

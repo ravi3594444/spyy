@@ -588,13 +588,14 @@ private fun AuthenticatedLensLinkShell(
             defaultQuality = preferences.qualityEnum,
             isCreating = isCreatingLink,
             onDismiss = { showCreateSheet = false },
-            onCreate = { title, mode, allowCam, allowScreen, allowMic, coverPhotoBase64, qualityMode ->
+            onCreate = { title, mode, allowCam, allowScreen, allowMic, cameraFacing, coverPhotoBase64, qualityMode ->
                 viewModel.createShareableLink(
                     title = title,
                     mode = mode,
                     allowCamera = allowCam,
                     allowScreen = allowScreen,
                     allowMic = allowMic,
+                    cameraFacing = cameraFacing,
                     coverPhotoBase64 = coverPhotoBase64,
                     qualityMode = qualityMode,
                     onCreated = {
