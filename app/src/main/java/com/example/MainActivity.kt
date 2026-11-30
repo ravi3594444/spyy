@@ -509,10 +509,21 @@ private fun AuthenticatedLensLinkShell(
                             }
 
                             AppTab.JOIN -> {
+                                val quickPairSessions = remember(sessionsState, currentUserId) {
+                                    (sessionsState as? com.example.data.UiState.Success)?.data
+                                        ?.filter { session ->
+                                            session.hostUid == currentUserId &&
+                                                (session.statusEnum == com.example.data.SessionStatus.WAITING ||
+                                                    session.statusEnum == com.example.data.SessionStatus.PAUSED) &&
+                                                (session.senderUid.isBlank() || session.senderUid == currentUserId)
+                                        }
+                                        .orEmpty()
+                                }
                                 JoinAndBroadcastScreen(
                                     initialCode = deepLinkCodeForJoin,
                                     inviteLookupState = inviteLookupState,
                                     broadcastSession = broadcastSession,
+                                    quickPairSessions = quickPairSessions,
                                     sentFrameCount = sentFrameCount,
                                     lastFrameKb = lastFrameKb,
                                     defaultCctvDim = preferences.cctvDimEnabled,

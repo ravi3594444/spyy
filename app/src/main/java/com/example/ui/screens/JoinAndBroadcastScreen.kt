@@ -126,6 +126,7 @@ fun JoinAndBroadcastScreen(
     initialCode: String?,
     inviteLookupState: InviteLookupState,
     broadcastSession: StreamSession?,
+    quickPairSessions: List<StreamSession> = emptyList(),
     sentFrameCount: Long,
     lastFrameKb: Int,
     defaultCctvDim: Boolean,
@@ -631,6 +632,92 @@ fun JoinAndBroadcastScreen(
                     }
 
                     if (inviteLookupState !is InviteLookupState.Found) {
+                        if (quickPairSessions.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "YOUR MAIN PHONE LINKS · 1-TAP CONNECT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                                quickPairSessions.forEach { session ->
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .springClickable(pressedScale = 0.98f) {
+                                                codeInput = session.id
+                                                onLookupCode(session.id)
+                                            }
+                                            .testTag("quick_pair_${session.id}"),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = PureWhite,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Surface(
+                                                    modifier = Modifier.size(36.dp),
+                                                    shape = CircleShape,
+                                                    color = SoftNeonGreenTint,
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Videocam,
+                                                            contentDescription = null,
+                                                            tint = SoftNeonGreenDeep,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        text = session.title.ifBlank { "Camera Link" },
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = UberInk,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = "${session.id} · ${if (session.cameraFacingEnum == CameraFacing.FRONT) "Front" else "Back"} cam",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = UberInk,
+                                            ) {
+                                                Text(
+                                                    text = "Connect",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = PureWhite,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

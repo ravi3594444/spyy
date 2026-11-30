@@ -39,10 +39,17 @@ jobs:
           fi
 
       - name: Restore debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f "debug.keystore.base64" ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f "debug.keystore.base64" ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64 in repo."
           elif [ ! -f "debug.keystore" ]; then
+            echo "::warning::debug.keystore.base64 not found! Generating a new keystore. Google Sign-In will fail unless this keystore's SHA-1 is added to Firebase Console or DEBUG_KEYSTORE_BASE64 secret is set."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -53,6 +60,9 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
+          echo "Signing keystore SHA-1: $SHA1"
+          echo "APK_SHA1=$SHA1" >> "$GITHUB_ENV"
 
       - name: Restore google-services.json (from GitHub Secret if not in repo)
         env:
@@ -63,12 +73,19 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
           elif [ -f "app/google-services.json" ]; then
             echo "Using app/google-services.json from repository."
           else
-            echo "::warning::app/google-services.json not found! Add secret GOOGLE_SERVICES_JSON in GitHub Repo Settings -> Secrets -> Actions so Google Sign-In & Firestore work in the APK."
+            echo "::error::app/google-services.json is missing! Add secret GOOGLE_SERVICES_JSON in GitHub Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          NORMALIZED_SHA1=$(echo "$APK_SHA1" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if ! grep -qi "$NORMALIZED_SHA1" app/google-services.json; then
+            echo "::warning::Signing keystore SHA-1 ($APK_SHA1) was NOT found inside app/google-services.json! Add $APK_SHA1 to Firebase Console -> Project Settings -> Android app -> SHA certificate fingerprints, or set DEBUG_KEYSTORE_BASE64 secret."
+          else
+            echo "Verified: signing keystore SHA-1 matches app/google-services.json."
           fi
 
       - name: Set up Gradle 9.3.1
